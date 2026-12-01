@@ -4,7 +4,7 @@
 use crate::{analysis, array, genotype, results, text};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use zeroize::Zeroizing;
@@ -175,6 +175,22 @@ fn rows(conn: &Connection, query: &str, args: impl rusqlite::Params) -> Result<V
 }
 fn all_rows(conn: &Connection) -> Result<Vec<Value>, String> { rows(conn, "SELECT row FROM results ORDER BY study_id", []) }
 
+/// A small rotating notification queue. Hosts persist only these IDs and trait names outside the vault.
+fn notification_candidates(conn: &Connection) -> Result<Value, String> {
+    let mut statement = conn.prepare("SELECT study_id,trait FROM results WHERE trim(trait)<>'' ORDER BY COALESCE(p_mlog,0) DESC,effect_rank DESC,study_id").map_err(sql)?;
+    let rows = statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(sql)?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let (study_id, trait_name) = row.map_err(sql)?;
+        if seen.insert(trait_name.to_lowercase()) {
+            out.push(json!({"studyId":study_id,"traitName":trait_name}));
+            if out.len() == 30 { break; }
+        }
+    }
+    Ok(json!(out))
+}
+
 /// Matches individual studies, looking up only the genotypes they reference.
 fn analyze(store: &mut Store, input: &Value) -> Result<Value, String> {
     let studies = array(&input["studies"]);
@@ -312,6 +328,7 @@ pub fn dispatch(op: &str, input: &Value) -> Result<Value, String> {
         "store_analyze" => analyze(store, input),
         "store_results_page" => page(store, input),
         "store_result" => rows(&store.conn, "SELECT row FROM results WHERE study_id=?1", [input["studyId"].as_i64().unwrap_or(-1)]).map(|mut r| r.pop().unwrap_or(Value::Null)),
+        "store_notification_candidates" => notification_candidates(&store.conn),
         "store_result_count" => result_count(&store.conn).map(|n| json!(n)),
         // The Home dashboard: category counts plus the highlight insight over every saved result.
         "store_preview" => {

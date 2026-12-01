@@ -23,6 +23,7 @@ import org.junit.Test
 class PublicSampleTest {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
     @Test fun public23andMeImportAndResults() {
+        if(android.os.Build.VERSION.SDK_INT>=33)InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant ${ui.activity.packageName} android.permission.POST_NOTIFICATIONS").close()
         val assets=InstrumentationRegistry.getInstrumentation().context.assets
         assumeTrue("Run python scripts/prepare-public-sample.py first",assets.list("public-sample")?.contains("23andme-public.txt")==true)
         fun text(name:String)=assets.open("public-sample/$name").bufferedReader().use{it.readText()}

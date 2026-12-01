@@ -51,6 +51,9 @@ import UIKit
     }
     var personalized:Bool{!profile.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || profileFields.values.contains{!$0.isEmpty}}
     func skipPersonalization(){try? DeviceStore.put("personalize-skipped","true");personalizeSkipped=true}
+    let traitNotifications=TraitNotifications.shared
+    @Published private(set) var notificationsEnabled=TraitNotifications.shared.enabled
+    private var pendingNotificationStudyId:Int?
     @Published var selectedStudy:Record?
     @Published var busy=false
     @Published var status=""
@@ -173,7 +176,9 @@ import UIKit
         restoreCustomization(try Core.object("store_customization",try storeInput()))
         restoreWork()
         try refreshResults()
+        try await refreshTraitNotifications()
         dataUnlocked=true;vaultExists=true;restorable=false;storageMessage="Saved on this device";protection=await dataVault.protection
+        openPendingNotification()
         try setUpSync()
         // Credit any App Store passes that arrived while locked.
         await billing.current()
@@ -260,7 +265,7 @@ import UIKit
                     if applied["changed"] as? Bool==true{changed=true}
                     if applied["replacedLocal"] as? Bool==true{notice="Your DNA file was replaced by one imported on another device."}
                 }
-                if changed{metadata=try Core.object("store_metadata",try storeInput());restoreCustomization(try Core.object("store_customization",try storeInput()));try refreshResults();billing.refreshPasses()}
+                if changed{metadata=try Core.object("store_metadata",try storeInput());restoreCustomization(try Core.object("store_customization",try storeInput()));try refreshResults();try await refreshTraitNotifications();billing.refreshPasses()}
             }
             var conflict=false
             let outgoingInput=try storeInput()
@@ -334,7 +339,7 @@ import UIKit
         let data=try self.readFile(url);let handle=try self.handle();let name=url.lastPathComponent
         let metadata=try await Task.detached{try Core.importToStore(handle,data,name)}.value
         try Task.checkCancellation();self.metadata=metadata
-        self.resultCount=0;self.resultsVersion+=1
+        self.resultCount=0;self.resultsVersion+=1;await self.traitNotifications.clear()
         let names=["23andme":"23andMe","ancestrydna":"AncestryDNA","myheritage":"MyHeritage","ftdna":"FamilyTreeDNA","livingdna":"LivingDNA","mapmygenome":"Mapmygenome","monadic":"Monadic DNA"]
         let format=(metadata["detectedFormat"] as? String).flatMap{names[$0]}.map{" from \($0)"} ?? ""
         // Matching the bundled catalog takes seconds, so it follows the import directly.
@@ -342,6 +347,26 @@ import UIKit
         self.notice="Imported \(self.variantCount.formatted()) variants\(format) and found \(matches.formatted()) research matches."
     }}
     func refreshResults() throws{resultCount=try Core.call("store_result_count",try storeInput()) as? Int ?? 0;resultsVersion+=1}
+    func refreshTraitNotifications() async throws {
+        let input=try storeInput()
+        let candidates=try await Task.detached{try Core.call("store_notification_candidates",input) as? [[String:Any]] ?? []}.value
+        await traitNotifications.replaceQueue(candidates)
+    }
+    func setNotificationsEnabled(_ on:Bool){
+        notificationsEnabled=on
+        Task{await traitNotifications.setEnabled(on);if on && storeHandle != nil{try? await refreshTraitNotifications()}}
+    }
+    func openTraitNotification(_ studyId:Int){
+        guard studyId>=0 else{return}
+        pendingNotificationStudyId=studyId
+        if dataUnlocked{openPendingNotification()}
+    }
+    private func openPendingNotification(){
+        guard let id=pendingNotificationStudyId else{return}
+        pendingNotificationStudyId=nil
+        if let result=resultFor(id){selectedStudy=result}
+        else{notice="That matched result is no longer available. Run all studies to refresh your matches."}
+    }
     /// Home dashboard payload from the store: per-category match counts and the highlight insight.
     func preview() async throws -> [String:Any] {
         guard storeHandle != nil,resultCount>0 else{return [:]}
@@ -371,7 +396,7 @@ import UIKit
         guard self.dataUnlocked && self.variantCount>0 else{throw Core.Failure(message:"Unlock or import your DNA first")}
         let input=try self.storeInput(["studies":[record.raw],"now":ISO8601DateFormatter().string(from:Date())])
         _=try await Task.detached{try Core.call("store_analyze",input)}.value
-        try self.refreshResults();self.queueSync()
+        try self.refreshResults();try await self.refreshTraitNotifications();self.queueSync()
         self.notice=self.resultFor(record.id) != nil ? "Match saved to Results." : "Your DNA has no called genotype for this study's risk variant."
     }}
     func loadStudy(_ id:Int){work("Loading study"){
@@ -410,7 +435,7 @@ import UIKit
             if Date().timeIntervalSince(refreshed)>3{resultsVersion+=1;refreshed=Date()}
             if chunk["done"] as? Bool==true{break}
         }
-        try refreshResults();queueSync()
+        try refreshResults();try await refreshTraitNotifications();queueSync()
         return resultCount
     }
     func clear(){lockData()}
@@ -419,13 +444,14 @@ import UIKit
         try await self.unlockData()
         let data=try self.readFile(url)
         _=try Core.call("store_import_results",try self.storeInput(["content":String(decoding:data,as:UTF8.self),"fileName":url.lastPathComponent,"now":ISO8601DateFormatter().string(from:Date())]))
-        try self.refreshResults();self.queueSync()
+        try self.refreshResults();try await self.refreshTraitNotifications();self.queueSync()
     }}
     /// Deletes this device's data. The cloud copy stays, so this device or another can restore it.
     func deleteVault(){work("Deleting saved data"){
         if let lockTask=self.lockTask{await lockTask.value}
         self.syncTask?.cancel();await self.syncTask?.value
         if let storeHandle=self.storeHandle{await self.dataVault.lock(storeHandle)}
+        await self.traitNotifications.clear()
         try await self.dataVault.delete()
         let synced=self.syncEnabled
         self.wipeMemory();self.vaultExists=false;self.storageMessage="Local saved data deleted."

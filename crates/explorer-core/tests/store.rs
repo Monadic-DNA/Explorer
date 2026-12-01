@@ -64,6 +64,10 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
     assert_eq!(ids(&call("store_results_page", json!({"store":store,"sort":"effect"})).unwrap()), vec![3, 1, 2]);
     // Highest -log10(p) first: 9 (1E-9), 8.7 (2E-9), 8 (1E-8).
     assert_eq!(ids(&call("store_results_page", json!({"store":store,"sort":"pvalue"})).unwrap()), vec![3, 2, 1]);
+    let candidates = call("store_notification_candidates", json!({"store":store})).unwrap();
+    assert_eq!(candidates.as_array().unwrap().iter().map(|r|r["studyId"].as_i64().unwrap()).collect::<Vec<_>>(), vec![3, 2, 1]);
+    assert_eq!(candidates[0]["traitName"], "Heart failure");
+    assert!(candidates[0].get("riskScore").is_none());
     assert_eq!(call("store_result", json!({"store":store,"studyId":3})).unwrap()["studyId"], 3);
     assert_eq!(call("store_result", json!({"store":store,"studyId":99})).unwrap(), Value::Null);
     // Report prompt and Overview groups are identical to the JSON operations over the same results.

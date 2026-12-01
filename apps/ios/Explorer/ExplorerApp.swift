@@ -13,6 +13,7 @@ func scaledImageData(_ image:UIImage)->Data?{
 }
 
 @main struct ExplorerApp: App {
+    @UIApplicationDelegateAdaptor(ExplorerAppDelegate.self) private var appDelegate
     @StateObject private var store=ExplorerStore()
     @Environment(\.scenePhase) private var scenePhase
     init() { VaultStyle.configure() }
@@ -91,6 +92,19 @@ struct ExplorerView: View {
         // Fresh reports open full-screen; the inline copy on the Reports tab remains for revisiting.
         .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
         .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
+        .onReceive(NotificationCenter.default.publisher(for:.explorerTraitNotification)){notification in
+            if let studyId=notification.userInfo?["studyId"] as? Int{
+                UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingStudyIdKey)
+                store.openTraitNotification(studyId)
+            }
+        }
+        .onAppear {
+            if UserDefaults.standard.object(forKey:ExplorerAppDelegate.pendingStudyIdKey) != nil {
+                let studyId=UserDefaults.standard.integer(forKey:ExplorerAppDelegate.pendingStudyIdKey)
+                UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingStudyIdKey)
+                store.openTraitNotification(studyId)
+            }
+        }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.data]){result in
             switch result{
             case .success(let url):
@@ -755,6 +769,10 @@ struct VaultView:View{
             Text("Keep an end-to-end encrypted copy in your own iCloud, so a new iPhone or iPad signed in to your Apple ID fills in automatically. Monadic DNA never stores your data.")
             Toggle("Sync",isOn:syncBinding).disabled(!store.dataUnlocked||store.busy)
             Text(!store.dataUnlocked ? "Unlock to change sync." : store.syncing ? "Syncing…" : !store.syncMessage.isEmpty ? store.syncMessage : store.syncEnabled ? "Up to date." : "Off. Data stays only on this device.").font(.footnote)
+        }
+        Section("Daily trait insights"){
+            Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
+            Toggle("Notifications",isOn:Binding(get:{store.notificationsEnabled},set:{store.setNotificationsEnabled($0)})).disabled(store.busy)
         }
         Button("Delete data from this device",role:.destructive){confirmDelete=true}.disabled(store.busy||(!store.dataUnlocked && !store.vaultExists))
     }.vaultScreen().navigationTitle("Private vault")

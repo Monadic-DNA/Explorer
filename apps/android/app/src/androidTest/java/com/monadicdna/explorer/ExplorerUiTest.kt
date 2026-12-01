@@ -33,6 +33,7 @@ class ExplorerUiTest {
     @Test fun reportsExplainScopeAccessAndLimitations() {
         activity.onNodeWithText("Reports").performClick()
         activity.onNodeWithText("Reports summarize your matches",substring=true).assertIsDisplayed()
+        activity.onNodeWithText("Timing, passes and providers").performClick()
         activity.onNodeWithText("Health is free",substring=true).assertIsDisplayed()
         activity.onNodeWithText("Generation can take a few minutes",substring=true).assertIsDisplayed()
         activity.onNodeWithText("Educational research, not medical advice",substring=true).assertIsDisplayed()

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -72,6 +73,11 @@ class MainActivity: FragmentActivity() {
         model.driveToken={model.pickingFile=true;try{requireNotNull(drive.get()){ "Open the app to sync." }.token()}finally{model.pickingFile=false}}
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars=true
         setContent { VaultTheme { ExplorerApp(model) } }
+        model.openTraitNotification(intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1))
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent);setIntent(intent)
+        model.openTraitNotification(intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1))
     }
     override fun onStop() { super.onStop(); if(!isChangingConfigurations) model.backgroundLock() }
     override fun onResume() { super.onResume(); model.billing.restore() }
@@ -90,6 +96,15 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
 @Composable fun ExplorerApp(model: ExplorerModel) {
     var tab by remember { mutableStateOf("Home") }
     val context=LocalContext.current
+    val notificationScope=rememberCoroutineScope()
+    val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if(it)notificationScope.launch{model.refreshTraitNotifications()}
+    }
+    LaunchedEffect(model.resultCount,model.notificationsEnabled) {
+        if(model.resultCount>0&&model.notificationsEnabled&&android.os.Build.VERSION.SDK_INT>=33&&!model.traitNotifications.canNotify()) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     var exportContent by remember { mutableStateOf("") }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->model.pickingFile=false;if(uri!=null)model.run("Writing export"){kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){context.contentResolver.openOutputStream(uri)!!.use{it.write(exportContent.toByteArray())}};exportContent=""}}
     val importDNA=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->model.pickingFile=false;if(uri!=null){model.run("Reading DNA file"){
@@ -672,6 +687,11 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         }
         Text(when{!model.dataUnlocked->"Unlock to change sync.";model.syncing->"Syncing…";model.syncMessage.isNotBlank()->model.syncMessage;model.syncEnabled->"Up to date.";else->"Off. Data stays only on this device."},style=MaterialTheme.typography.bodySmall)
         if(model.syncEnabled&&model.restoreWarning.isNotBlank())Text(model.restoreWarning,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+        Text("Daily trait insights",style=MaterialTheme.typography.titleLarge)
+        Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
+        Row(Modifier.fillMaxWidth().toggleable(value=model.notificationsEnabled,enabled=!model.busy,role=Role.Switch,onValueChange=model::changeNotificationsEnabled),verticalAlignment=Alignment.CenterVertically){
+            Text(if(model.notificationsEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.notificationsEnabled,onCheckedChange=null,enabled=!model.busy)
+        }
         TextButton(onClick={confirm=true},enabled=!model.busy&&(model.dataUnlocked||model.dataVault.exists)){Text("Delete data from this device")}
     }
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Delete data from this device?")},

@@ -24,6 +24,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     // Encrypted sync records live in the user's own Google Drive, never on the Monadic DNA backend.
     private val cloud:SyncCloud=cloud ?: DriveSyncCloud{requireNotNull(driveToken){"Open the app to sync."}.invoke()}
     val store = DeviceStore(app)
+    val traitNotifications = TraitNotifications(app)
+    var notificationsEnabled by mutableStateOf(traitNotifications.enabled)
+        private set
+    private var pendingNotificationStudyId: Int? = null
     /** Handle of the open encrypted store (docs/native-data-store.md); null while locked. */
     var storeHandle: Long? = null
         private set
@@ -204,6 +208,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         restoreWork()
         refreshResults();refreshDashboard()
         dataUnlocked=true;restorable=false;storageMessage="Saved on this device"
+        openPendingNotification()
         setUpSync()
     }
     fun unlockSavedData()=run("Unlocking saved data"){unlockData()}
@@ -362,13 +367,37 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         unlockData()
         val opened=handle()
         metadata=withContext(Dispatchers.Default) { Core.storeImportGenotype(opened,bytes,name) }
-        resultCount=0;resultsVersion++
+        resultCount=0;resultsVersion++;traitNotifications.clear()
         val format=formatNames[metadata.optString("detectedFormat")]?.let{" from $it"}.orEmpty()
         // Matching the bundled catalog takes seconds, so it follows the import directly.
         val matches=runAllData()
         notice="Imported ${metadata.optInt("count").grouped()} variants$format and found ${matches.grouped()} research matches."
     }
-    suspend fun refreshResults() { resultCount=(Core.call("store_result_count",storeInput()) as Number).toInt();resultsVersion++ }
+    suspend fun refreshResults() {
+        resultCount=(Core.call("store_result_count",storeInput()) as Number).toInt();resultsVersion++
+        refreshTraitNotifications()
+    }
+    suspend fun refreshTraitNotifications() {
+        if(storeHandle==null){traitNotifications.schedule();return}
+        val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",storeInput()) }
+        traitNotifications.replaceQueue(candidates)
+    }
+    fun changeNotificationsEnabled(on: Boolean) {
+        notificationsEnabled=on;traitNotifications.setEnabled(on)
+        if(on)viewModelScope.launch{runCatching{if(storeHandle!=null)refreshTraitNotifications()}}
+    }
+    fun openTraitNotification(studyId: Int) {
+        if(studyId<0)return
+        pendingNotificationStudyId=studyId
+        if(dataUnlocked)openPendingNotification()
+    }
+    private fun openPendingNotification() {
+        val id=pendingNotificationStudyId ?: return
+        pendingNotificationStudyId=null
+        val result=resultFor(id)
+        if(result!=null)selectedStudy=result
+        else notice="That matched result is no longer available. Run all studies to refresh your matches."
+    }
     /** Home dashboard payload from the store: per-category match counts and the highlight insight. */
     var dashboard by mutableStateOf<JSONObject?>(null)
         private set
@@ -460,7 +489,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** Deletes this device's data. The cloud copy stays, so this device or another can restore it. */
     fun deleteVault()=run("Deleting saved data"){
         lockJob?.join();syncJob?.cancelAndJoin();customizationJob?.cancelAndJoin()
-        storeHandle?.let{dataVault.lock(it)};dataVault.delete();wipeMemory();storageMessage="Local saved data deleted."
+        storeHandle?.let{dataVault.lock(it)};traitNotifications.clear();dataVault.delete();wipeMemory();storageMessage="Local saved data deleted."
         restorable=syncEnabled||runCatching{syncKeys.get()!=null}.getOrDefault(false)
     }
     val billing = PlayBilling(app, viewModelScope)
