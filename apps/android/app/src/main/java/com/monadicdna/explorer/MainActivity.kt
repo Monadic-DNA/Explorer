@@ -834,6 +834,15 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             }
         } else {
             if(model.syncing&&variants==0)Text("Restoring your data from your other device…",style=MaterialTheme.typography.titleMedium)
+            // Untested users should see this path before the import and consent step.
+            if(variants==0){
+                val context=LocalContext.current
+                OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("New to DNA testing? Meet Batcher",style=MaterialTheme.typography.titleMedium)
+                    Text("Monadic DNA Batcher brings a group together to make DNA testing more private and anonymous. You can join without providing personal information. When your group is ready, a third-party lab processes your sample using a kit ID instead of your name. Results are analyzed on your own device.",style=MaterialTheme.typography.bodySmall)
+                    Button(onClick={openBrowser(context,"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")}){Text("Join a DNA testing batch")}
+                }}
+            }
             // A first-run Home with no data gets the brand hero instead of bare text.
             if(variants==0&&!model.syncing)VaultHero()
             Text("Understand what your DNA says about you",style=MaterialTheme.typography.headlineMedium)
@@ -849,12 +858,6 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                     if(!model.acceptedDisclaimer)TermsAgreement(onAgree=model::acceptTerms)
                     else Button(onClick={model.run("Preparing secure import"){model.unlockData();importDNA()}},enabled=!model.busy){Text("Choose DNA file")}
                 }
-            }
-            // Users without a DNA export can get a kit; batching is the anonymity story, in plain language.
-            if(variants==0){
-                val context=LocalContext.current
-                Text("Don't have a DNA file? Sign up for a Monadic DNA testing kit. We sequence kits in batches with other customers' samples instead of one at a time, which makes a sample harder to tie to you. Your results are then analyzed on this device.",style=MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick={openBrowser(context,"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")}){Text("Sign up for a testing kit")}
             }
             // Right after the match count lands, offer the fastest payoff before asking for profile details.
             if(variants>0&&!ready&&model.reportTitle!="Health")OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

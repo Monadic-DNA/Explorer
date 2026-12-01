@@ -22,6 +22,8 @@ class ExplorerUiTest {
         activity.onNodeWithText("Manage subscription or pay with a connected wallet").assertDoesNotExist()
     }
     @Test fun nativeHomeAndResultsNavigation() {
+        activity.onNodeWithText("New to DNA testing? Meet Batcher").assertIsDisplayed()
+        activity.onNodeWithText("Join a DNA testing batch").assertIsDisplayed()
         // Chat and Reports are primary tabs; Results and Browse are secondary, under More.
         // Tab labels also appear elsewhere on screen (titles, list rows); the tab row entries are the clickable ones.
         for(tab in listOf("Home","Chat","Reports","You","More"))activity.onAllNodesWithText(tab).filter(hasClickAction()).onFirst().assertIsDisplayed()

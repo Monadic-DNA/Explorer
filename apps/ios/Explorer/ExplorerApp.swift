@@ -177,6 +177,14 @@ struct HomeView<Results:View>:View{
             HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(.footnote);Spacer();NavigationLink("Matches"){results()};NavigationLink("Browse"){BrowseView()}}
         } else {
             if store.syncing && store.variantCount==0{Text("Restoring your data from your other device…").font(.headline)}
+            // Untested users should see this path before the import and consent step.
+            if store.variantCount==0{
+                VStack(alignment:.leading,spacing:8){
+                    Text("New to DNA testing? Meet Batcher").font(.headline)
+                    Text("Monadic DNA Batcher brings a group together to make DNA testing more private and anonymous. You can join without providing personal information. When your group is ready, a third-party lab processes your sample using a kit ID instead of your name. Results are analyzed on your own device.").font(.footnote)
+                    Link("Join a DNA testing batch",destination:URL(string:"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")!).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
+            }
             // A first-run Home with no data gets the brand hero instead of bare text.
             if store.variantCount==0 && !store.syncing{VaultHero()}
             Text("Understand what your DNA says about you").font(VaultStyle.heading(28))
@@ -203,11 +211,6 @@ struct HomeView<Results:View>:View{
             Step(number:2,title:"Tell us about you",done:store.personalized,enabled:store.variantCount>0){
                 Text("Two minutes here turns general findings into answers about you: Chat and Reports use your age, ancestry and health history. Everything is optional and stays encrypted on this device.").font(.footnote)
                 if store.variantCount>0 && !store.personalized{HStack{Button("Personalize"){go(3)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule);Button("Skip for now",action:store.skipPersonalization)}}
-            }
-            // Users without a DNA export can get a kit; batching is the anonymity story, in plain language.
-            if store.variantCount==0{
-                Text("Don't have a DNA file? Sign up for a Monadic DNA testing kit. We sequence kits in batches with other customers' samples instead of one at a time, which makes a sample harder to tie to you. Your results are then analyzed on this device.").font(.footnote)
-                Link("Sign up for a testing kit",destination:URL(string:"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")!)
             }
             // Home switches to Chat and Reports once steps 1 and 2 are done, so step 3 is a preview here.
             Step(number:3,title:"Ask and read",done:false,enabled:false){Text("Read your free Health report, usually in under a minute, or chat about your matches.").font(.footnote)}
