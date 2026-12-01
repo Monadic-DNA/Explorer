@@ -73,7 +73,8 @@ struct VaultHero: View {
 
 struct VaultScreenStyle: ViewModifier {
     func body(content: Content) -> some View {
-        content.scrollContentBackground(.hidden).background(VaultStyle.canvas)
+        // iPad shows the same layouts at a readable content width instead of stretched full-width rows.
+        ZStack{VaultStyle.canvas.ignoresSafeArea();content.scrollContentBackground(.hidden).frame(maxWidth:680).frame(maxWidth:.infinity)}
     }
 }
 extension View {

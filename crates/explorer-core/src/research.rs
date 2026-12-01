@@ -23,7 +23,7 @@ pub(crate) fn format_results(rows: &[Value]) -> String {
         "{}. {} ({}):\n   - Your genotype: {}\n   - Risk allele: {}\n   - Risk score: {} ({})\n   - SNP: {}",
         i + 1, text(r, "traitName"), text(r, "studyTitle"), text(r, "userGenotype"), text(r, "riskAllele"),
         risk(r["riskScore"].as_f64().unwrap_or(1.0), text(r, "riskLevel"), text(r, "effectType") == "beta"), text(r, "riskLevel"), text(r, "matchedSnp"),
-    )).collect::<Vec<_>>().join("\n\n")
+    ) + "\n   - Interpret ONLY this exact trait. Do not infer or substitute a disease, rhythm disorder, or any other phenotype from outside knowledge.").collect::<Vec<_>>().join("\n\n")
 }
 
 /// Step 1: asks the model for research angles (search keywords) for the question.
@@ -211,12 +211,15 @@ pub fn chat_prompt(v: &Value) -> Value {
     let history = array(&v["history"]);
     let fill = |template: &str, pairs: &[(&str, String)]| pairs.iter().fold(template.to_string(), |out, (k, val)| out.replace(&format!("{{{{{k}}}}}"), val));
     let description = text(v, "llmDescription").to_string();
+    let attachment_guidance = if text(v, "query").contains("Attached document") {
+        "ATTACHED DOCUMENTS ARE THE PRIMARY SUBJECT:\n- Start with the actual measured values, flags, dates, and changes in the attached documents. Organize the answer around those observations.\n- Use genetic findings only where they help interpret a specific measurement or trend in the attachments. Genetics is supporting context, not the main topic.\n- Do not include a broad survey of unrelated genetic findings, aging markers, mitochondrial traits, or other conditions not needed to explain the attachments.\n- If none of the supplied genetic results bear on an attached measurement, say so and keep that part of the interpretation non-genetic.\n- For attachment questions, replace the genetic-landscape structure below with: (1) What the document shows, (2) Item-by-item interpretation, (3) Genetics that help explain these measurements, (4) Follow-up and monitoring. Keep the document interpretation longer than the genetics section."
+    } else { "" };
     let mut messages = Vec::new();
     if history.is_empty() {
         let rows = array(&v["results"]);
         let summary = text(v, "summary");
         let user_context = if summary.is_empty() { String::new() } else { fill(text(t, "userContext"), &[("summary", summary.into())]) };
-        messages.push(json!({"role":"system","content":fill(text(t, "first"), &[("llmDescription", description), ("totalResults", group(v["totalResults"].as_u64().unwrap_or(0))), ("resultCount", rows.len().to_string()), ("userContext", user_context), ("contextResults", format_results(rows)), ("query", text(v, "query").into())])}));
+        messages.push(json!({"role":"system","content":fill(text(t, "first"), &[("llmDescription", description), ("totalResults", group(v["totalResults"].as_u64().unwrap_or(0))), ("resultCount", rows.len().to_string()), ("userContext", user_context), ("contextResults", format_results(rows)), ("query", text(v, "query").into()), ("attachmentGuidance", attachment_guidance.into())])}));
     } else {
         messages.push(json!({"role":"system","content":fill(text(t, "followup"), &[("llmDescription", description)])}));
         for m in history.iter().filter(|m| text(m, "role") != "system") { messages.push(json!({"role":text(m, "role"),"content":text(m, "content")})); }

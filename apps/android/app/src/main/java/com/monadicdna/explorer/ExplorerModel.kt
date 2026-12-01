@@ -614,7 +614,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         docs.forEach{doc->question+="\n\nAttached document \"${doc.name}\":\n```\n${String(doc.data).take(20000)}\n```"}
         val first=messages.isEmpty()
         // As on the web, the first question includes the user's 500 most relevant results; follow-ups use the conversation.
-        val accessions=if(first){status="Finding your most relevant results…";similarStudies(message.ifBlank{docs.firstOrNull()?.name?:"attachment"},5000)}else JSONArray()
+        // Attachment text guides retrieval too, so a lipid report pulls lipid studies rather than generic question words.
+        val accessions=if(first){status="Finding your most relevant results…";similarStudies(question,5000)}else JSONArray()
         status="Asking ${mapOf("nilai" to "nilAI","huggingface" to "HuggingFace","ollama" to "Ollama")[provider]?:provider}…"
         val history=JSONArray(messages.map{json("role" to it.first,"content" to it.second)})
         val summaryText=(Core.call("user_context",profileData()) as String)+healthBlock(message)

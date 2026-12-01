@@ -198,12 +198,18 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
 
 private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java.math.BigDecimal(value).round(java.math.MathContext(3)).stripTrailingZeros().toPlainString()
 
-@Composable private fun ScreenColumn(content: @Composable ColumnScope.()->Unit){Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=20.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content)}
+@Composable private fun ScreenColumn(content: @Composable ColumnScope.()->Unit){
+    // Tablets get the same layouts at a readable 680dp content width, centered on the canvas.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().padding(start=20.dp,end=20.dp,top=20.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+    }
+}
 
 @Composable private fun BrowseScreen(model: ExplorerModel){
     var query by remember{mutableStateOf("")};var trait by remember{mutableStateOf("")};var semantic by remember{mutableStateOf(true)};var offset by remember{mutableIntStateOf(0)}
     val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    Column(Modifier.fillMaxSize().padding(16.dp)){
+    Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth()){
         OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search traits, studies, genes or SNPs")},modifier=Modifier.fillMaxWidth())
         // The trait filter is optional and stays out of the way until asked for.
         var showTrait by remember{mutableStateOf(false)}
@@ -224,12 +230,14 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
             Spacer(Modifier.weight(1f))
             TextButton(onClick={offset+=50;model.browse(query,trait,semantic,offset)},enabled=!model.busy){Text("Next")}
         }
+        }
     }
 }
 
 @Composable private fun StudyScreen(model: ExplorerModel,study: JSONObject){
     val context=LocalContext.current
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Text(study.optString("disease_trait"),style=MaterialTheme.typography.headlineMedium);Text(study.optString("study"))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={model.selectedStudy=null;model.commentary=""}){Text("Close")}}
         Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match card shows your genotype-adjusted value; the study values below are the published per-allele estimates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -252,6 +260,7 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
         }
         val pmid=study.optString("pubmedid");if(pmid.matches(Regex("^[0-9]+$")))TextButton(onClick={openBrowser(context,"https://pubmed.ncbi.nlm.nih.gov/$pmid/")}){Text("Read original publication")}
         Text("An association does not establish causation or predict an individual's health outcome.",style=MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -274,7 +283,8 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
         rows=page.getJSONArray("rows").objects();total=page.getInt("total")
     }
     val hasDNA=model.metadata.optInt("count")>0
-    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+    Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("${model.resultCount.grouped()} saved study matches",fontFamily=Garamond,fontSize=26.sp,color=VaultColors.darkMain)
         Row(verticalAlignment=Alignment.CenterVertically){Button(onClick={model.runAll()},enabled=!model.busy&&hasDNA){Text("Run all studies")};Spacer(Modifier.width(8.dp));TextButton(onClick={export("monadic-results.tsv",model.exportResults())},enabled=model.resultCount>0){Text("Export")};TextButton(onClick=importResults){Text("Import")}}
         // The version carries a build hash after the date; users need the date only.
@@ -309,6 +319,7 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
                     }
                 }
             }
+        }
         }
     }
 }
@@ -359,7 +370,9 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
     var message by remember{mutableStateOf(model.chatDraft)}
     var moreQuestions by remember{mutableStateOf(false)}
     LaunchedEffect(Unit){model.chatDraft=""}
-    Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        // On tablets the conversation stays a readable column instead of stretching to the screen edges.
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
         val providerName=mapOf("nilai" to "nilAI","huggingface" to "HuggingFace","ollama" to "Ollama")[model.provider]?:model.provider
         // One compact row: provider on the left, transcript actions on the right once a conversation exists.
         val ongoing=model.messages.isNotEmpty()&&model.shareResultsWithLLM
@@ -470,13 +483,15 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
         Text("Educational research, not medical advice.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.align(Alignment.CenterHorizontally))
         // Before a conversation starts, Research keeps its quiet link; during one, it lives in the overflow menu so the answer area keeps the space.
         if(model.messages.isEmpty())TextButton(onClick={model.research(message){message=""}},enabled=!model.busy&&message.isNotBlank()&&model.resultCount>0&&model.shareResultsWithLLM,modifier=Modifier.align(Alignment.End)){Icon(Icons.Default.Science,contentDescription=null,modifier=Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(if(model.premiumActive)"Research this in depth" else "Research this in depth • Premium",style=MaterialTheme.typography.labelLarge)}
+        }
     }
 }
 // Fresh reports open in a full sheet; the inline copy on the Reports tab remains for revisiting.
 @Composable private fun ReportSheet(model: ExplorerModel, openChat: ()->Unit, savePdf: (String,String)->Unit){
     val context=LocalContext.current
     Dialog(onDismissRequest={model.reportSheetOpen=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Column(Modifier.fillMaxWidth().background(VaultColors.darkMain,androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Image(painterResource(R.drawable.vault_brand_mark),contentDescription=null,modifier=Modifier.size(40.dp))
                 Text(model.reportTitle,color=androidx.compose.ui.graphics.Color.White,fontFamily=Garamond,fontSize=30.sp,textAlign=TextAlign.Center)
@@ -492,6 +507,7 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
                 OutlinedButton(onClick={savePdf(model.reportTitle,reportHtml(model.reportTitle,model.report,pdfLogo(context)))}){Text("Save as PDF")}
                 TextButton(onClick={model.reportSheetOpen=false}){Text("Close")}
             }
+        }
         }
     }
 }

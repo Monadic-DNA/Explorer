@@ -607,7 +607,8 @@ import UIKit
         // As on the web, the first question includes the user's 500 most relevant results; follow-ups use the conversation.
         let first=self.messages.isEmpty
         if first{self.status="Finding your most relevant results…"}
-        let accessions=first ? await self.similarStudies(message.isEmpty ? (docs.first?.name ?? "attachment") : message,limit:5000) : []
+        // Attachment text guides retrieval too, so a lipid report pulls lipid studies rather than generic question words.
+        let accessions=first ? await self.similarStudies(question,limit:5000) : []
         self.status="Asking the AI provider…"
         let summaryText=(try Core.string("user_context",self.profileData()))+(await self.healthBlock(message))
         let input=try self.storeInput(["query":question,"llmDescription":try Core.string("llm_description",self.llmConfig),"summary":summaryText,"accessions":accessions,"history":self.messages.map{["role":$0.0,"content":$0.1]}])
