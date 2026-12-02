@@ -36,6 +36,62 @@ final class TestSyncCloud:SyncCloud {
     func deleteAll()async throws{records=[:]}
 }
 final class SecureDataVaultTests:XCTestCase {
+    @MainActor private func makeStore(at root:URL)->ExplorerStore{
+        ExplorerStore(dataVault:SecureDataVault(protector:TestVaultProtector(),directory:root),syncKeys:TestSyncKeys(),cloud:TestSyncCloud())
+    }
+
+    @MainActor private func waitForLock(_ store:ExplorerStore) async {
+        while store.locking{await Task.yield()}
+    }
+
+    @MainActor func testBackgroundingForFiveMinutesKeepsVaultUnlocked() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        try await store.unlockData()
+        let start=ContinuousClock.now
+        store.backgroundLock(at:start)
+        store.foregroundLockCheck(at:start.advanced(by:.seconds(300)))
+        XCTAssertTrue(store.dataUnlocked)
+        store.lockData();await waitForLock(store)
+    }
+
+    @MainActor func testRepeatedBackgroundIntervalsDoNotAccumulate() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        try await store.unlockData()
+        let start=ContinuousClock.now
+        store.backgroundLock(at:start)
+        store.foregroundLockCheck(at:start.advanced(by:.seconds(200)))
+        store.backgroundLock(at:start.advanced(by:.seconds(201)))
+        store.foregroundLockCheck(at:start.advanced(by:.seconds(400)))
+        XCTAssertTrue(store.dataUnlocked)
+        store.lockData();await waitForLock(store)
+    }
+
+    @MainActor func testBackgroundingForMoreThanFiveMinutesLocksVault() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        try await store.unlockData()
+        let start=ContinuousClock.now
+        store.backgroundLock(at:start)
+        store.foregroundLockCheck(at:start.advanced(by:.seconds(301)))
+        await waitForLock(store)
+        XCTAssertFalse(store.dataUnlocked)
+    }
+
+    @MainActor func testManualLockStillLocksVaultImmediately() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        try await store.unlockData()
+        store.lockData()
+        await waitForLock(store)
+        XCTAssertFalse(store.dataUnlocked)
+    }
+
     func testStorePersistsIsEncryptedRejectsOtherKeysAndDeletes() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}

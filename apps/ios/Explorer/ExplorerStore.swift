@@ -113,6 +113,7 @@ import UIKit
     @Published private(set) var restorable=false
     private var loadingCustomization=false
     @Published private(set) var locking=false
+    private var backgroundedAt:ContinuousClock.Instant?
     private var customizationTask:Task<Void,Never>?
     private var lockTask:Task<Void,Never>?
     private var syncTask:Task<Void,Never>?
@@ -157,9 +158,9 @@ import UIKit
         customizationTask?.cancel()
         customizationTask=Task{try? await Task.sleep(nanoseconds:500_000_000);if !Task.isCancelled{saveCustomization()}}
     }
-    private func saveCustomization(){
+    private func saveCustomization(sync:Bool=true){
         guard dataUnlocked,let input=try? storeInput(["customization":["fields":profileFields,"context":profile]]) else{return}
-        if (try? Core.call("store_set_customization",input)) as? Bool==true{queueSync()}
+        if (try? Core.call("store_set_customization",input)) as? Bool==true,sync{queueSync()}
     }
     private func restoreCustomization(_ value:[String:Any]) {
         loadingCustomization=true
@@ -189,6 +190,7 @@ import UIKit
         restoreCustomization(["fields":[:],"context":""])
     }
     func lockData(){
+        backgroundedAt=nil
         guard !locking else{return};locking=true
         let running=task;let pendingSync=syncTask;let pendingSave=customizationTask
         lockTask=Task {
@@ -198,7 +200,22 @@ import UIKit
             wipeMemory();storageMessage="Your saved data is locked.";locking=false
         }
     }
-    func backgroundLock(){if dataUnlocked{lockData()}}
+    func backgroundLock(at instant:ContinuousClock.Instant = .now){
+        if dataUnlocked && backgroundedAt == nil{backgroundedAt=instant}
+        task?.cancel();syncTask?.cancel();customizationTask?.cancel();customizationTask=nil
+        saveCustomization(sync:false)
+    }
+    func foregroundLockCheck(at instant:ContinuousClock.Instant = .now){
+        guard let backgroundedAt else{return}
+        self.backgroundedAt=nil
+        if backgroundedAt.duration(to:instant) > .seconds(300){lockData();return}
+        if let cancelledSync=syncTask,cancelledSync.isCancelled{
+            Task {
+                await cancelledSync.value
+                if self.syncTask == nil{self.queueSync()}
+            }
+        }
+    }
 
     // Sync (docs/native-data-store.md): on by default, end-to-end encrypted, same-platform for now.
     /// Home offers sync once after the first import.

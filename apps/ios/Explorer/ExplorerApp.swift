@@ -20,7 +20,10 @@ func scaledImageData(_ image:UIImage)->Data?{
     var body: some Scene { WindowGroup { ExplorerView().font(VaultStyle.body()).tint(VaultStyle.purpleInk).preferredColorScheme(.light).environmentObject(store)
         // Brand plum for actions; ink stays on titles and the hero panels.
         .overlay { if scenePhase != .active || store.locking { ZStack { Color("vault_offTone").ignoresSafeArea(); Label("Your data is protected",systemImage:"lock.shield").font(.headline) } } }
-        .onChange(of:scenePhase) { _, phase in if phase == .background { store.backgroundLock() } } } }
+        .onChange(of:scenePhase) { _, phase in
+            if phase == .background { store.backgroundLock() }
+            else if phase == .active { store.foregroundLockCheck() }
+        } } }
 }
 
 // Sheets cover the root view, so each presentation shows its own error and notice alerts.
@@ -323,22 +326,24 @@ struct TermsAgreement:View{
 struct VaultStarLoader:View{
     @State private var rotation:Double=0
     @State private var scale:CGFloat=1
+    let size:CGFloat
     private let stars=["vault_star_orange","vault_star_blue","vault_star_purple","vault_star_yellow"]
+    init(size:CGFloat=120){self.size=size}
     var body:some View{
         ZStack{
-            Image("vault_star").resizable().scaledToFit().frame(width:56,height:56)
+            Image("vault_star").resizable().scaledToFit().frame(width:size * 56 / 120,height:size * 56 / 120)
             ForEach(0..<stars.count,id:\.self){index in
-                Image(stars[index]).resizable().scaledToFit().frame(width:20,height:20)
+                Image(stars[index]).resizable().scaledToFit().frame(width:size / 6,height:size / 6)
                     .offset(offset(for:index))
                     .rotationEffect(.degrees(rotation))
                     .animation(.linear(duration:4).repeatForever(autoreverses:false),value:rotation)
                     .scaleEffect(scale)
                     .animation(.spring(response:0.6,dampingFraction:0.4,blendDuration:0.5).repeatForever(autoreverses:true).delay(Double(index)*0.2),value:scale)
             }
-        }.frame(width:120,height:120)
+        }.frame(width:size,height:size)
         .onAppear{rotation=360;scale=0.8}
     }
-    private func offset(for index:Int)->CGSize{let angle=CGFloat(index) * .pi / 2;return CGSize(width:50*cos(angle),height:50*sin(angle))}
+    private func offset(for index:Int)->CGSize{let angle=CGFloat(index) * .pi / 2;return CGSize(width:size * 50 / 120 * cos(angle),height:size * 50 / 120 * sin(angle))}
 }
 
 /// The Home dashboard: category cards plus the strongest-signal highlight, loaded from the store.
@@ -644,14 +649,19 @@ struct ChatView:View{
                 }
             }
             if !store.busy{ForEach(store.chatFollowups,id:\.self){question in Button(question){message=question}.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(VaultStyle.purpleInk).overlay(Capsule().stroke(VaultStyle.purpleInk.opacity(0.5),lineWidth:1))}}
-            // Waiting and streaming share one minimal inline indicator; no card, no loader, so the conversation keeps the space.
-            if store.busy{HStack{
-                Text(store.messages.last?.1.isEmpty == false ? "" : store.status).font(.caption).foregroundStyle(.secondary)
-                Spacer()
+            // Keep the animated status visible while Chat is generating or streaming, including after a prior answer.
+            if store.busy{HStack(spacing:8){
+                VaultStarLoader(size:36)
+                VStack(alignment:.leading,spacing:4){
+                    Text(store.status).font(.caption).foregroundStyle(.secondary)
+                    if let progress=store.progress{ProgressView(value:progress).frame(maxWidth:160)}
+                }
+                Spacer(minLength:8)
                 Button("Stop"){store.cancel()}.font(.caption)
-            }}
+            }.padding(.vertical,4)}
             Color.clear.frame(height:1).id("chat-bottom").listRowSeparator(.hidden)
         }.scrollDismissesKeyboard(.interactively)
+        .onChange(of:store.busy){_,busy in if busy{withAnimation{proxy.scrollTo("chat-bottom",anchor:.bottom)}}}
         .onChange(of:store.messages.count){_,_ in withAnimation{proxy.scrollTo("chat-bottom",anchor:.bottom)}}
         .onChange(of:store.messages.last?.1.count){_,_ in withAnimation{proxy.scrollTo("chat-bottom",anchor:.bottom)}}
         }
