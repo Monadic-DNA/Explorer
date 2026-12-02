@@ -565,7 +565,8 @@ struct ChatView:View{
     @State private var moreQuestions=false
     private var providerName:String{["nilai":"nilAI","huggingface":"HuggingFace","ollama":"Ollama"][store.provider] ?? store.provider}
     var body:some View{VStack(alignment:.leading){
-        let ongoing=!store.messages.isEmpty && store.shareResultsWithLLM
+        let ongoing = !store.messages.isEmpty && store.shareResultsWithLLM
+        Group{
         if ongoing{
             // Once a conversation exists, a single actions row owns the header; provider and sharing controls move into the menu.
             HStack{
@@ -587,6 +588,7 @@ struct ChatView:View{
             }.padding(.horizontal)
             if store.shareResultsWithLLM{HStack{Text("Sharing matches and optional profile and health summaries with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.shareResultsWithLLM=false}.font(.footnote)}.padding(.horizontal)}
             else{ProviderConsent().padding(.horizontal)}
+        }
         }
         .confirmationDialog("Start a new chat? The current conversation is cleared. Save it as a PDF first if you want to keep it.",isPresented:$confirmNewChat,titleVisibility:.visible){
             Button("Clear and start new",role:.destructive){store.newChat()}

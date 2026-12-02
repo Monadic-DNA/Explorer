@@ -531,12 +531,12 @@ import UIKit
                     for wait:UInt64 in [2,5,10] {
                         do{
                             var answer=""
-                            try await self.streamOnce(messages,options:options){delta in answer+=delta;await onDelta(delta)}
+                            try await self.streamOnce(messages,options:options){delta in answer+=delta;onDelta(delta)}
                             return answer
                         }catch is RateLimited{await MainActor.run{self.status="The AI provider is busy; retrying shortly…"};try await Task.sleep(nanoseconds:wait*1_000_000_000)}
                     }
                     var answer=""
-                    try await self.streamOnce(messages,options:options){delta in answer+=delta;await onDelta(delta)}
+                    try await self.streamOnce(messages,options:options){delta in answer+=delta;onDelta(delta)}
                     return answer
                 }
                 group.addTask{try await Task.sleep(nanoseconds:120_000_000_000);throw CompletionDeadlineExceeded()}
@@ -667,7 +667,7 @@ import UIKit
         // The core strips the trailing follow-up questions from the answer; they render as chips only.
         self.messages[answerIndex].1=reply["answer"] as? String ?? content
         self.chatFollowups=reply["questions"] as? [String] ?? []
-        persistWork()
+        self.persistWork()
         onSent()
     }}
     /// Studies most similar to the text, from the stateless semantic search; empty when unavailable.
@@ -702,7 +702,7 @@ import UIKit
         self.messages.append(("user",question));self.messages.append(("assistant",reply["answer"] as? String ?? ""))
         self.researchAngles[self.messages.count-1]=angles
         self.chatFollowups=reply["questions"] as? [String] ?? []
-        persistWork()
+        self.persistWork()
         onSent()
     }}
     func generateReport(_ kind:String){work("Generating report"){
@@ -715,7 +715,7 @@ import UIKit
             self.reportTitle="\(kind) report";self.report=parsed["report"] as? String ?? content;self.reportQuestions=parsed["questions"] as? [String] ?? [];self.reportSheetOpen=true
             // A pass is used only once the report exists, so a failed run keeps it.
             if let pass{self.billing.consumePass(pass)}
-            persistWork()
+            self.persistWork()
             return
         }
         // Groups arrive formatted from the store, so the full result set never reaches Swift.
@@ -731,6 +731,6 @@ import UIKit
         let reduce=try Core.string("render_prompt",["name":"generateReducePrompt","values":["groupSummaries":summaries,"userContext":userContext]])
         self.reportTitle="\(kind) report";self.report=try await self.complete([["role":"user","content":reduce]]);self.reportSheetOpen=true
         if let pass{self.billing.consumePass(pass)}
-        persistWork()
+        self.persistWork()
     }}
 }
