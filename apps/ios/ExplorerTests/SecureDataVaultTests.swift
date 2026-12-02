@@ -44,6 +44,73 @@ final class SecureDataVaultTests:XCTestCase {
         while store.locking{await Task.yield()}
     }
 
+    @MainActor func testAIConsentResetsWhenProviderModelOrOllamaDestinationChanges() {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        let original=(store.provider,store.model,store.ollamaAddress,store.ollamaPort)
+        defer{store.selectProvider(original.0);store.model=original.1;store.ollamaAddress=original.2;store.ollamaPort=original.3}
+        store.selectProvider("huggingface")
+        store.grantAISharing()
+        store.selectProvider("huggingface")
+        XCTAssertTrue(store.shareResultsWithLLM)
+        store.selectProvider("ollama")
+        XCTAssertFalse(store.shareResultsWithLLM)
+        store.grantAISharing()
+        store.ollamaAddress+=".local"
+        XCTAssertFalse(store.shareResultsWithLLM)
+        store.grantAISharing()
+        store.ollamaPort="11435"
+        XCTAssertFalse(store.shareResultsWithLLM)
+        store.grantAISharing()
+        store.model+="-changed"
+        XCTAssertFalse(store.shareResultsWithLLM)
+    }
+
+    @MainActor func testRevokingAIConsentCancelsCurrentWork() async {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        store.grantAISharing()
+        store.work("Consent cancellation test",aiOperation:true){
+            try await Task.sleep(nanoseconds:5_000_000_000)
+            XCTFail("Revoked work should not continue")
+        }
+        store.revokeAISharing()
+        let deadline=Date().addingTimeInterval(2)
+        while store.busy && Date()<deadline{await Task.yield()}
+        XCTAssertFalse(store.busy)
+        XCTAssertFalse(store.shareResultsWithLLM)
+        XCTAssertEqual(store.status,"Cancelled")
+    }
+
+    @MainActor func testConsentDestinationsHideCredentialsAndResolveModel() {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        store.provider="huggingface";store.apiKey="secret-api-key";store.model="example/model"
+        store.backend="https://user:password@example.org?token=secret-token"
+        XCTAssertEqual(store.backendDestination,"https://example.org")
+        XCTAssertTrue(store.aiDestination.contains("example/model:together"))
+        XCTAssertFalse(store.aiDestination.contains("secret-api-key"))
+        store.model="secret-api-key";XCTAssertFalse(store.aiDestination.contains("secret-api-key"))
+        store.provider="ollama";store.ollamaAddress="192.168.1.25";store.ollamaPort="12345"
+        XCTAssertTrue(store.aiDestination.contains("http://192.168.1.25:12345"))
+    }
+
+    @MainActor func testRevokingAIConsentDoesNotCancelLocalWork() async {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=makeStore(at:root)
+        store.grantAISharing()
+        store.work("Local work"){try await Task.sleep(nanoseconds:10_000_000)}
+        store.revokeAISharing()
+        let deadline=Date().addingTimeInterval(2)
+        while store.busy && Date()<deadline{await Task.yield()}
+        XCTAssertFalse(store.busy)
+        XCTAssertEqual(store.status,"Complete")
+    }
+
     @MainActor func testBackgroundingForFiveMinutesKeepsVaultUnlocked() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}

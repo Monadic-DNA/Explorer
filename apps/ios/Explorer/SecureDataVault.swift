@@ -25,7 +25,7 @@ final class HardwareVaultKey: VaultKeyProtector {
         var item:CFTypeRef?
         let status=SecItemCopyMatching(query as CFDictionary,&item)
         if status==errSecSuccess,let item { return (item as! SecKey) }
-        guard create && status==errSecItemNotFound else {throw Core.Failure(message:"Device key unavailable. Restore an encrypted backup or cloud copy with your recovery passphrase.")}
+        guard create && status==errSecItemNotFound else {throw Core.Failure(message:"Device key unavailable. If you enabled sync, you may be able to restore a cloud copy using your iCloud account.")}
         var error:Unmanaged<CFError>?
         guard let access=SecAccessControlCreateWithFlags(nil,kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,[.privateKeyUsage,.userPresence],&error) else {throw Core.Failure(message:"Set a device passcode to protect saved DNA")}
         let attributes:[String:Any]=[

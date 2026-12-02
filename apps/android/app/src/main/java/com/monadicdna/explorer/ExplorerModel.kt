@@ -32,11 +32,17 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var storeHandle: Long? = null
         private set
     var backend by mutableStateOf(store.get("backend").ifBlank { "https://explorer.monadicdna.com" })
+        private set
     var provider by mutableStateOf(store.get("provider").ifBlank { "nilai" })
+        private set
     var model by mutableStateOf(store.get("model").ifBlank { "gemma-4-26B-A4B-it" })
+        private set
     var apiKey by mutableStateOf(store.get("api-key-$provider"))
+        private set
     var ollamaAddress by mutableStateOf(store.get("ollama-address").ifBlank { "localhost" })
+        private set
     var ollamaPort by mutableStateOf(store.get("ollama-port").ifBlank { "11434" })
+        private set
     var profile by mutableStateOf("")
     val profileSchema = Core.arr("profile_schema").objects()
     val profileFields = mutableStateMapOf<String,String>().apply {
@@ -67,15 +73,19 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** Set when a fresh report completes, so the app presents it in the report sheet. */
     var reportSheetOpen by mutableStateOf(false)
     var shareResultsWithLLM by mutableStateOf(false)
-    /** On-device health metrics (Health Connect) enrich prompts; only aggregates, only with provider consent. */
+        private set
+    fun grantAISharing(){shareResultsWithLLM=true}
+    fun revokeAISharing(){shareResultsWithLLM=false;if(taskKind==TaskKind.AI)task?.cancel()}
+    private fun invalidateAIConsent(){revokeAISharing()}
+    /** On-device health metrics (Health Connect) enrich prompts with summaries, only with sharing consent. */
     val health=HealthData(app)
     var healthEnabled by mutableStateOf(store.get("healthEnabled")=="1")
         private set
-    fun changeHealthEnabled(on: Boolean){healthEnabled=on;store.put("healthEnabled",if(on)"1" else "")}
+    fun changeHealthEnabled(on: Boolean){if(healthEnabled!=on)invalidateAIConsent();healthEnabled=on;store.put("healthEnabled",if(on)"1" else "")}
     /** The health prompt block for a topic, empty when disabled, unavailable, or without data. */
     private suspend fun healthBlock(topic: String=""): String{
         if(!healthEnabled||!shareResultsWithLLM)return ""
-        return runCatching{health.promptBlock(healthCategories(topic))}.getOrDefault("").let{if(it.isEmpty())"" else "\n\n$it"}
+        return try{health.promptBlock(healthCategories(topic))}catch(e:CancellationException){throw e}catch(_:Exception){""}.let{if(it.isEmpty())"" else "\n\n$it"}
     }
     /** Maps a chat query, study trait, or report kind onto the metric categories it speaks to. */
     private fun healthCategories(topic: String): Set<String>{
@@ -101,9 +111,9 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     fun skipPersonalization(){store.put("personalize-skipped","true");personalizeSkipped=true}
     val personalized get()=profile.isNotBlank()||profileFields.values.any{it.isNotBlank()}
     /** Agreeing to the Terms of Service and Privacy Policy (which cover educational use) enables import. Persisted so it is asked once. */
-    var acceptedDisclaimer by mutableStateOf(store.get("terms-accepted")=="v1")
+    var acceptedDisclaimer by mutableStateOf(store.get("terms-accepted")=="v2")
         private set
-    fun acceptTerms(){store.put("terms-accepted","v1");acceptedDisclaimer=true}
+    fun acceptTerms(){store.put("terms-accepted","v2");acceptedDisclaimer=true}
     val messages = mutableStateListOf<Pair<String, String>>()
     /** For Research replies, keyed by message index: each angle researched and how many results it used. */
     val researchAngles = mutableStateMapOf<Int, List<Pair<String,Int>>>()
@@ -117,6 +127,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         private set
     private val http = OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(180,TimeUnit.SECONDS).build()
     private var task: Job? = null
+    internal enum class TaskKind { OTHER, AI, BACKEND_SEARCH }
+    private var taskKind=TaskKind.OTHER
     var authenticate:(suspend()->Unit)?=null
     var dataUnlocked by mutableStateOf(false)
         private set
@@ -256,7 +268,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         syncJob?.cancelAndJoin()
         if(syncEnabled)cloud.deleteAll()
         Core.call("store_sync_disable",storeInput());runCatching{syncKeys.delete()}
-        store.put("sync-on","false");syncEnabled=false;syncMessage="";notice="Sync is off and the cloud copy is deleted. Your data stays on this device."
+        store.put("sync-on","false");syncEnabled=false;syncMessage="";notice="Sync is off and the app deleted its live cloud records. Provider backups or copies on other devices may remain; your local data stays on this device."
     }
     private fun queueSync() {
         if(!syncEnabled || !dataUnlocked || locking)return
@@ -303,15 +315,17 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         error("Another device keeps changing your data; sync will retry")
     }
 
-    fun run(label: String, chatActionOnFailure: String? = null, block: suspend () -> Unit) {
+    fun run(label: String, chatActionOnFailure: String? = null, block: suspend () -> Unit) = runScoped(label,TaskKind.OTHER,chatActionOnFailure,block)
+    internal fun runScoped(label: String, kind: TaskKind, chatActionOnFailure: String? = null, block: suspend () -> Unit) {
         if (busy) return
+        taskKind=kind
         task = viewModelScope.launch {
             busy=true; status=label; error=null; notice=null; progress=null; accessNeeded=null;chatRetryAction=null
             // Every change is already written to the encrypted store, so nothing remains to save afterwards.
             try { block(); status="Complete" }
             catch (cancelled: CancellationException) { status="Cancelled"; throw cancelled }
             catch (e: Exception) { error=e.message ?: "Operation failed";chatRetryAction=chatActionOnFailure }
-            finally { busy=false; progress=null }
+            finally { busy=false; progress=null;taskKind=TaskKind.OTHER }
         }
     }
     fun cancel() { task?.cancel() }
@@ -352,15 +366,20 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         profileData()
         listOf("backend" to backend,"provider" to provider,"model" to model,"api-key-$provider" to apiKey,"ollama-address" to ollamaAddress,"ollama-port" to ollamaPort).forEach{store.put(it.first,it.second)}
     }
-    fun selectProvider(next: String) { try { store.put("api-key-$provider",apiKey);provider=next;apiKey=store.get("api-key-$next") } catch(e:Exception){error="Unable to switch secure provider settings"} }
-    fun browse(query: String, trait: String, semantic: Boolean, offset: Int = 0) = run("Loading studies") {
+    fun selectProvider(next: String) { try { store.put("api-key-$provider",apiKey);if(provider!=next)invalidateAIConsent();provider=next;apiKey=store.get("api-key-$next") } catch(e:Exception){error="Unable to switch secure provider settings"} }
+    fun changeBackend(next: String){if(backend!=next){invalidateAIConsent();if(taskKind==TaskKind.BACKEND_SEARCH)task?.cancel();backend=next}}
+    fun changeApiKey(next: String){if(apiKey!=next){invalidateAIConsent();apiKey=next}}
+    fun changeModel(next: String){if(model!=next){invalidateAIConsent();model=next}}
+    fun changeOllamaAddress(next: String){if(ollamaAddress!=next){invalidateAIConsent();ollamaAddress=next}}
+    fun changeOllamaPort(next: String){if(ollamaPort!=next){invalidateAIConsent();ollamaPort=next}}
+    fun browse(query: String, trait: String, semantic: Boolean, offset: Int = 0) = runScoped("Loading studies",TaskKind.BACKEND_SEARCH) {
         val params=Uri.Builder().appendQueryParameter("search",query).appendQueryParameter("searchMode",if(semantic)"similarity" else "exact").appendQueryParameter("trait",trait).appendQueryParameter("offset",offset.toString()).appendQueryParameter("limit","50").build().encodedQuery
         val response=api("/api/studies?$params")
         studies=response.getJSONArray("data").objects()
         if(traits.isEmpty()) { val list=api("/api/traits").getJSONArray("traits");traits=(0 until list.length()).map(list::getString) }
     }
     fun showStudy(study: JSONObject) { selectedStudy=study }
-    fun loadStudy(id: Int) = run("Loading study") { selectedStudy=api("/api/studies?id=$id").getJSONArray("data").objects().firstOrNull() }
+    fun loadStudy(id: Int) = runScoped("Loading study",TaskKind.BACKEND_SEARCH) { selectedStudy=api("/api/studies?id=$id").getJSONArray("data").objects().firstOrNull() }
     fun importGenotype(bytes: ByteArray, name: String) = run("Reading DNA locally") { importGenotypeData(bytes, name) }
     suspend fun importGenotypeData(bytes: ByteArray, name: String) {
         require(acceptedDisclaimer) { "Accept the educational-use disclaimer before importing DNA." }
@@ -408,7 +427,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** AI commentary on one matched result, as in the web's LLMCommentaryModal. */
     var commentary by mutableStateOf("")
     var commentaryStudyId by mutableIntStateOf(-1)
-    fun commentary(study: JSONObject) = run("Explaining with AI") {
+    fun commentary(study: JSONObject) = runScoped("Explaining with AI",TaskKind.AI) {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         requireAccess("Chat")
         val accessions=similarStudies(study.optString("disease_trait"),5000)
@@ -423,9 +442,9 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     fun resultFor(studyId: Int): JSONObject?=storeHandle?.let{Core.call("store_result",storeInput("studyId" to studyId)) as JSONObject?}
     fun analyze(study: JSONObject) = run("Analyzing on device") {
         require(dataUnlocked && metadata.optInt("count")>0) { "Unlock or import your DNA first." }
-        withContext(Dispatchers.Default) { Core.arr("store_analyze",storeInput("studies" to JSONArray().put(study),"now" to Instant.now().toString())) }
+        val matches=withContext(Dispatchers.Default) { Core.arr("store_analyze",storeInput("studies" to JSONArray().put(study),"now" to Instant.now().toString())) }
         refreshResults();refreshDashboard();queueSync()
-        notice=if(resultFor(study.optInt("id"))==null) "Your DNA has no called genotype for this study's risk variant." else "Match saved to Results."
+        notice=if(matches.length()==0) "Your DNA has no called genotype for this study's risk variant." else "Match saved to Results."
     }
     /** The catalog snapshot bundled with this release, from assets/catalog.json. */
     val catalogInfo: JSONObject? = runCatching{JSONObject(app.assets.open("catalog.json").bufferedReader().use{it.readText()})}.getOrNull()
@@ -465,6 +484,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         return resultCount
     }
     private suspend fun ensureActiveTask() { currentCoroutineContext().ensureActive() }
+    private suspend fun ensureAISharing(){ensureActiveTask();check(shareResultsWithLLM){"Confirm sharing with the selected AI provider first."}}
     // Rust streams the snapshot from a real file, so the asset is copied out of the APK once per catalog version.
     private suspend fun catalogFile()=withContext(Dispatchers.IO){
         val app=getApplication<Application>()
@@ -513,11 +533,20 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         return type
     }
     private fun llmConfig()=json("provider" to provider,"model" to model,"huggingfaceApiKey" to apiKey,"ollamaAddress" to ollamaAddress,"ollamaPort" to (ollamaPort.toIntOrNull()?:11434))
+    fun resolvedAIConfig()=Core.obj("llm_config",llmConfig())
     private suspend fun nilaiAuthorization(endpoint: String): String {
-        val serverKey=withContext(Dispatchers.IO){
-            http.newCall(Request.Builder().url("$endpoint/public_key").build()).execute().use{response->
-                check(response.isSuccessful){"Unable to retrieve nilAI public key"};response.body!!.string().trim()
-            }
+        val serverKey=suspendCancellableCoroutine<String>{continuation->
+            val call=http.newCall(Request.Builder().url("$endpoint/public_key").build())
+            continuation.invokeOnCancellation{call.cancel()}
+            call.enqueue(object: Callback {
+                override fun onFailure(call: Call, exception: IOException) { if(continuation.isActive)continuation.resumeWithException(exception) }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val key=response.use{check(it.isSuccessful){"Unable to retrieve nilAI public key"};it.body!!.string().trim()}
+                        if(continuation.isActive)continuation.resume(key)
+                    } catch(exception: Exception) { if(continuation.isActive)continuation.resumeWithException(exception) }
+                }
+            })
         }
         val pair=if(apiKey.isNotBlank())json("privateKey" to apiKey)else Core.obj("nilai_keypair",json("entropy" to DeviceStore.entropy(32)))
         val input=json("privateKey" to pair.getString("privateKey"),"serverKey" to serverKey,"nonce" to DeviceStore.entropy(16),"rootNonce" to DeviceStore.entropy(16),"now" to (System.currentTimeMillis()/1000))
@@ -554,9 +583,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         return answer.toString()
     }
     private suspend fun streamOnce(messages: JSONArray, options: JSONObject, onDelta: (String)->Unit) = withContext(Dispatchers.IO) {
+        ensureAISharing()
         val config=Core.obj("llm_config",llmConfig());val endpoint=config.getString("endpoint").trimEnd('/')
-        val ollama=provider=="ollama"
-        if(provider=="huggingface")require(apiKey.isNotBlank()){"Enter your provider API key in Settings. Keys stay on this device."}
+        val resolvedProvider=config.getString("provider");val ollama=resolvedProvider=="ollama"
+        if(resolvedProvider=="huggingface")require(apiKey.isNotBlank()){"Enter your provider API key in Settings. Keys stay on this device."}
         var msgs=messages
         val body=if(ollama){
             val ollamaMessages=JSONArray()
@@ -571,30 +601,44 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
             }
             json("model" to config.getString("identifier"),"messages" to ollamaMessages,"stream" to true,"options" to json("temperature" to options.opt("temperature"),"num_predict" to options.opt("max_tokens")))
         } else json("model" to config.getString("identifier"),"messages" to msgs,"stream" to true).also{b->for(key in options.keys())b.put(key,options.get(key))}
-        val bearer=if(provider=="nilai")nilaiAuthorization(endpoint)else apiKey
+        val bearer=if(resolvedProvider=="nilai")nilaiAuthorization(endpoint)else apiKey
+        ensureAISharing()
         val builder=Request.Builder().url(if(ollama)"$endpoint/api/chat" else "$endpoint/chat/completions").header("Accept","text/event-stream").post(body.toString().toRequestBody("application/json".toMediaType()))
         if(bearer.isNotEmpty())builder.header("Authorization","Bearer $bearer")
         val call=http.newCall(builder.build())
-        currentCoroutineContext().job.invokeOnCompletion{if(!isActive)call.cancel()}
-        call.execute().use{response->
-            if(response.code==429)throw RateLimited()
-            if(!response.isSuccessful)throw IllegalStateException("Request failed (HTTP ${response.code}). Check your connection and AI provider settings.")
-            val source=response.body?.source()?:return@use
-            while(!source.exhausted()){
-                val line=source.readUtf8Line()?:break
-                val payload=if(line.startsWith("data:"))line.removePrefix("data:").trim()else if(ollama)line else continue
-                if(payload.isEmpty()||payload=="[DONE]")continue
-                val chunk=runCatching{JSONObject(payload)}.getOrNull()?:continue
-                val delta=if(ollama)chunk.optJSONObject("message")?.optString("content").orEmpty()
-                    else chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content").orEmpty()
-                if(delta.isNotEmpty())onDelta(delta)
+        suspendCancellableCoroutine<Unit>{continuation->
+            continuation.invokeOnCancellation{call.cancel()}
+            call.enqueue(object: Callback {
+                override fun onFailure(call: Call, exception: IOException) { if(continuation.isActive)continuation.resumeWithException(exception) }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use {
+                            if(it.code==429)throw RateLimited()
+                            if(!it.isSuccessful)throw IllegalStateException("Request failed (HTTP ${it.code}). Check your connection and AI provider settings.")
+                            val source=it.body?.source()
+                            while(source!=null && continuation.isActive && !source.exhausted()){
+                                val line=source.readUtf8Line()?:break
+                                val payload=if(line.startsWith("data:"))line.removePrefix("data:").trim()else if(ollama)line else continue
+                                if(payload.isEmpty()||payload=="[DONE]")continue
+                                val chunk=runCatching{JSONObject(payload)}.getOrNull()?:continue
+                                val delta=if(ollama)chunk.optJSONObject("message")?.optString("content").orEmpty()
+                                    else chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content").orEmpty()
+                                if(delta.isNotEmpty() && continuation.isActive)onDelta(delta)
+                            }
+                        }
+                        if(continuation.isActive)continuation.resume(Unit)
+                    } catch(exception: Exception) { if(continuation.isActive)continuation.resumeWithException(exception) }
+                }
             }
+            )
         }
     }
     private suspend fun completeOnce(messages: JSONArray, options: JSONObject): String {
+        ensureAISharing()
         val config=Core.obj("llm_config",llmConfig());val endpoint=config.getString("endpoint").trimEnd('/')
-        if(provider=="huggingface")require(apiKey.isNotBlank()){"Enter your provider API key in Settings. Keys stay on this device."}
-        if(provider=="ollama"){
+        val resolvedProvider=config.getString("provider")
+        if(resolvedProvider=="huggingface")require(apiKey.isNotBlank()){"Enter your provider API key in Settings. Keys stay on this device."}
+        if(resolvedProvider=="ollama"){
             // Ollama takes images as a per-message base64 array rather than OpenAI content parts.
             val ollamaMessages=JSONArray()
             for(i in 0 until messages.length()){
@@ -609,7 +653,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
             val data=request("$endpoint/api/chat",json("model" to config.getString("identifier"),"messages" to ollamaMessages,"stream" to false,"options" to json("temperature" to options.opt("temperature"),"num_predict" to options.opt("max_tokens"))))
             return data.getJSONObject("message").getString("content")
         }
-        val bearer=if(provider=="nilai")nilaiAuthorization(endpoint)else apiKey
+        val bearer=if(resolvedProvider=="nilai")nilaiAuthorization(endpoint)else apiKey
+        ensureAISharing()
         val body=json("model" to config.getString("identifier"),"messages" to messages,"stream" to false)
         for(key in options.keys())body.put(key,options.get(key))
         val response=request("$endpoint/chat/completions",body,bearer)
@@ -634,7 +679,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         viewModelScope.launch{persistWork()}
     }
     /** `onSent` runs once a reply has arrived, so a failed send keeps the user's question. */
-    fun sendChat(message: String, onSent: ()->Unit={}) = run("Asking selected provider",chatActionOnFailure="chat") {
+    fun sendChat(message: String, onSent: ()->Unit={}) = runScoped("Asking selected provider",TaskKind.AI,chatActionOnFailure="chat") {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(message.isNotBlank()||chatAttachments.isNotEmpty()){"Enter a message"}
         requireAccess("Chat")
@@ -645,7 +690,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         // As on the web, the first question includes the user's 500 most relevant results; follow-ups use the conversation.
         // Attachment text guides retrieval too, so a lipid report pulls lipid studies rather than generic question words.
         val accessions=if(first){status="Finding your most relevant results…";similarStudies(question,5000)}else JSONArray()
-        status="Asking ${mapOf("nilai" to "nilAI","huggingface" to "HuggingFace","ollama" to "Ollama")[provider]?:provider}…"
+        status="Asking ${resolvedAIConfig().getString("displayName")}…"
         val history=JSONArray(messages.map{json("role" to it.first,"content" to it.second)})
         val summaryText=(Core.call("user_context",profileData()) as String)+healthBlock(message)
         val prompt=withContext(Dispatchers.Default){Core.obj("store_chat_prompt",storeInput("query" to question,"llmDescription" to Core.call("llm_description",llmConfig()),"summary" to summaryText,"accessions" to accessions,"history" to history))}
@@ -671,7 +716,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         val answerIndex=messages.lastIndex
         var content=try {
             streamComplete(prompt){delta->messages[answerIndex]="assistant" to (messages[answerIndex].second+delta)}
-        } catch(e:Exception){
+        } catch(e:CancellationException){throw e} catch(e:Exception){
             if(messages[answerIndex].second.isEmpty())"" else throw e
         }
         if(content.isBlank())content=complete(prompt)
@@ -688,10 +733,14 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
      */
     /** Studies most similar to the text, from the stateless semantic search; empty when unavailable. */
     private suspend fun similarStudies(text: String, limit: Int): JSONArray {
-        val found=runCatching{api("/api/similar-studies",json("query" to text,"limit" to limit)).getJSONArray("studies")}.getOrDefault(JSONArray())
+        ensureAISharing()
+        val found=try{api("/api/similar-studies",json("query" to text,"limit" to limit)).getJSONArray("studies")}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){JSONArray()}
+        ensureAISharing()
         return JSONArray((0 until found.length()).map{found.getJSONObject(it).optString("study_accession")})
     }
-    fun research(question: String, onSent: ()->Unit={}) = run("Researching",chatActionOnFailure="research") {
+    fun research(question: String, onSent: ()->Unit={}) = runScoped("Researching",TaskKind.AI,chatActionOnFailure="research") {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(question.isNotBlank()){"Enter a question"}
         require(resultCount>0){"Add your DNA file first so there are matches to research."}
@@ -722,7 +771,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         persistWork()
         onSent()
     }
-    fun generateReport(kind: String) = run("Generating $kind report") {
+    fun generateReport(kind: String) = runScoped("Generating $kind report",TaskKind.AI) {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(resultCount>0){ "Add your DNA file first so there are matches to report on." }
         val pass=requireAccess(kind)
@@ -733,7 +782,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
             reportQuestions=(0 until parsed.getJSONArray("questions").length()).map{parsed.getJSONArray("questions").getString(it)}
             pass?.let{billing.consumePass(it)}
             persistWork()
-            return@run
+            return@runScoped
         }
         // Groups arrive formatted from the store, so the full result set never reaches Kotlin.
         val groups=withContext(Dispatchers.Default){Core.arr("store_report_groups",storeInput("groups" to ((resultCount+249)/250)))}

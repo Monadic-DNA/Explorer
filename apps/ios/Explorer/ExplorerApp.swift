@@ -137,7 +137,7 @@ struct HomeView<Results:View>:View{
                 VaultStarLoader()
                 Text(store.status).font(.headline)
                 if let progress=store.progress{ProgressView(value:progress).frame(maxWidth:220)}
-                Text("Everything runs on this device; nothing is uploaded.").font(.footnote).foregroundStyle(.secondary)
+                Text("DNA import and matching run on this device. AI requests, study-search text and optional sync are sent as described in Privacy Policy.").font(.footnote).foregroundStyle(.secondary)
                 if store.cancellable{Button("Cancel",action:store.cancel)}
             }.frame(maxWidth:.infinity).padding(.vertical,48)
         } else {
@@ -166,14 +166,14 @@ struct HomeView<Results:View>:View{
             TextField("What would you like to know?",text:$question,axis:.vertical).textFieldStyle(.roundedBorder)
             Button("Ask"){store.chatDraft=question;go(1)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             ForEach(chatSuggestions,id:\.self){suggestion in Button(suggestion){store.chatDraft=suggestion;go(1)}.buttonStyle(.bordered).buttonBorderShape(.capsule)}
-            if !store.personalized{Button{go(3)}label:{VStack(alignment:.leading,spacing:4){Text("Make answers about you").font(.headline);Text("Add your age, ancestry and health history. It stays encrypted on this device.").font(.footnote)}.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary))}.tint(.primary)}
+            if !store.personalized{Button{go(3)}label:{VStack(alignment:.leading,spacing:4){Text("Make answers about you").font(.headline);Text("Optional details are encrypted on this device, included in optional sync, and sent to your AI provider only when you allow sharing.").font(.footnote)}.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary))}.tint(.primary)}
             Text("Reports").font(VaultStyle.heading(22)).padding(.top,8)
             ReportCards{_ in go(2)}
             // The backup offer is secondary: it sits below the product content, not above the hero.
             if store.syncOffered {
                 VStack(alignment:.leading,spacing:8){
                     Text("Keep your data on a new iPhone").font(.headline)
-                    Text("Explorer can keep an end-to-end encrypted copy in your own iCloud, so a new iPhone or iPad fills in automatically. Monadic DNA never stores your data.").font(.footnote)
+                    Text("Encrypted sync records are stored in your iCloud account, not on the Monadic DNA backend. Apple handles cloud storage and account access; other app features can separately send prompts or search text to configured services.").font(.footnote)
                     HStack{Button("Turn on"){store.setSync(true)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy);Button("Not now",action:store.declineSync)}
                 }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
             }
@@ -198,7 +198,7 @@ struct HomeView<Results:View>:View{
                     // Matching normally follows the import; this covers a cancelled or failed run.
                     if store.resultCount==0 && !store.busy{Button("Find research matches",action:store.runAll).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)}
                 } else {
-                    Text("Raw data from 23andMe, AncestryDNA, MyHeritage, FTDNA, LivingDNA, Mapmygenome or Monadic DNA. It never leaves this device.").font(.footnote)
+                    Text("Raw data from 23andMe, AncestryDNA, MyHeritage, FTDNA, LivingDNA, Mapmygenome or Monadic DNA is imported and analyzed on this device. AI sharing, attachments, and optional encrypted sync are separate.").font(.footnote)
                     if !store.acceptedDisclaimer{TermsAgreement(onAgree:store.acceptTerms)}
                     else{Button("Choose DNA file",action:importDNA).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy)}
                 }
@@ -212,7 +212,7 @@ struct HomeView<Results:View>:View{
                 }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
             }
             Step(number:2,title:"Tell us about you",done:store.personalized,enabled:store.variantCount>0){
-                Text("Two minutes here turns general findings into answers about you: Chat and Reports use your age, ancestry and health history. Everything is optional and stays encrypted on this device.").font(.footnote)
+                Text("Chat and Reports can use your optional age, ancestry and health history. Details are encrypted on this device, included in optional sync, and sent to your AI provider only when sharing is allowed.").font(.footnote)
                 if store.variantCount>0 && !store.personalized{HStack{Button("Personalize"){go(3)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule);Button("Skip for now",action:store.skipPersonalization)}}
             }
             // Home switches to Chat and Reports once steps 1 and 2 are done, so step 3 is a preview here.
@@ -544,16 +544,24 @@ struct ResultsView:View{
 
 struct ProviderConsent:View{
     @EnvironmentObject var store:ExplorerStore
+    @State private var reviewing=false
     private var providerName:String{["nilai":"nilAI","huggingface":"HuggingFace","ollama":"Ollama"][store.provider] ?? store.provider}
     var body:some View{
         if !store.shareResultsWithLLM{
             // Consent is the gate to the feature, so it is a real button, not a checkbox under legal copy.
             VStack(alignment:.leading,spacing:6){
-                Button("Share my matches with \(providerName)"){store.shareResultsWithLLM=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                Text("Only matched results and optional profile and health summaries are sent. Raw DNA stays on this device.").font(.footnote).foregroundStyle(.secondary)
+                Button("Review AI sharing"){reviewing=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                Text("Review what is shared with \(providerName) and the Explorer backend before continuing.").font(.footnote).foregroundStyle(.secondary)
             }
+            .sheet(isPresented:$reviewing){NavigationStack{ScrollView{VStack(alignment:.leading,spacing:12){
+                Text("AI destination: \(store.aiDestination)\nStudy-search backend: \(store.backendDestination)")
+                Text("To \(providerName), AI requests may include matched SNPs and results, questions and chat history, profile details, and attached text or images. Study retrieval also sends your question, text attachments, or generated terms to the configured Explorer backend. Health summaries are included only when enabled. Raw DNA imports are processed on-device; optional sync separately uploads encrypted vault records. Revoking stops further work where possible but cannot recall data already sent.")
+                if store.provider=="huggingface"{Text("Hugging Face may route requests to a third-party inference provider; check its current privacy terms.")}
+                if store.provider=="ollama"{Text("The configured Ollama server operator may access requests; its connection may not be encrypted.")}
+                Button("Share with \(providerName)"){store.grantAISharing();reviewing=false}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            }.padding()}.navigationTitle("Review AI sharing").toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){reviewing=false}}}}}
         } else {
-            HStack{Text("Sharing matched results with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.shareResultsWithLLM=false}.font(.footnote)}
+            HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.revokeAISharing()}.font(.footnote)}
                 .padding(.horizontal,12).padding(.vertical,8)
                 .overlay(RoundedRectangle(cornerRadius:16).stroke(Color.secondary.opacity(0.4),lineWidth:1))
         }
@@ -582,7 +590,7 @@ struct ChatView:View{
                 Menu{
                     Button(store.premiumActive ? "Research this in depth" : "Research this in depth • Premium"){store.research(message){message=""}}.disabled(store.busy||store.resultCount==0||message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     NavigationLink("Provider: \(providerName)"){SettingsView()}
-                    Button("Revoke sharing"){store.shareResultsWithLLM=false}
+                    Button("Revoke sharing"){store.revokeAISharing()}
                 }label:{Image(systemName:"ellipsis.circle")}
             }.padding(.horizontal)
         } else {
@@ -591,7 +599,7 @@ struct ChatView:View{
                 NavigationLink("Change"){SettingsView()}.font(.footnote)
                 Spacer()
             }.padding(.horizontal)
-            if store.shareResultsWithLLM{HStack{Text("Sharing matches and optional profile and health summaries with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.shareResultsWithLLM=false}.font(.footnote)}.padding(.horizontal)}
+            if store.shareResultsWithLLM{HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.revokeAISharing()}.font(.footnote)}.padding(.horizontal)}
             else{ProviderConsent().padding(.horizontal)}
         }
         }
@@ -730,7 +738,7 @@ struct YouView<Vault:View>:View{
     // Personalization is collapsed by default, so Health and Your data are visible without scrolling.
     @State private var aboutOpen=false
     var body:some View{Form{
-        Section{Text("Optional details make Chat and Reports specific to you. They are encrypted on this device and only shared with your AI provider when you allow it.")}
+        Section{Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional iCloud sync, and shared with your selected AI provider only when you allow it.")}
         if !store.dataUnlocked{Button("Unlock to edit",action:store.unlockSavedData).disabled(store.busy)}
         else {
             DisclosureGroup(isExpanded:$aboutOpen,content:{
@@ -755,7 +763,7 @@ struct YouView<Vault:View>:View{
                     if on{Task{if await store.health.authorize(){store.setHealthEnabled(true)}}}
                     else{store.setHealthEnabled(false)}
                 }))
-            },footer:{Text("Optional. Thirty-day averages (resting heart rate, sleep, steps, weight) enrich chat and report answers. Raw records stay on this device.")})
+            },footer:{Text("Optional. When enabled with AI sharing, prompt summaries may include 30-day averages and latest blood pressure or weight. Raw Health records stay on this device.")})
         }
         Section("Your data"){
             NavigationLink("Vault and backups"){vault()}
@@ -781,9 +789,9 @@ struct VaultView:View{
             Button(store.dataUnlocked ? "Lock data" : "Unlock saved data"){if store.dataUnlocked{store.lockData()}else{store.unlockSavedData()}}.disabled(store.busy)
         }
         Section("Sync across your devices"){
-            Text("Keep an end-to-end encrypted copy in your own iCloud, so a new iPhone or iPad signed in to your Apple ID fills in automatically. Monadic DNA never stores your data.")
+            Text("Encrypted sync records are stored in your iCloud account and the sync key is shared through iCloud Keychain; Apple handles cloud storage and account access. Monadic DNA does not operate this sync storage. Other app features can separately send prompts or search text to configured services.")
             Toggle("Sync",isOn:syncBinding).disabled(!store.dataUnlocked||store.busy)
-            Text(!store.dataUnlocked ? "Unlock to change sync." : store.syncing ? "Syncing…" : !store.syncMessage.isEmpty ? store.syncMessage : store.syncEnabled ? "Up to date." : "Off. Data stays only on this device.").font(.footnote)
+            Text(!store.dataUnlocked ? "Unlock to change sync." : store.syncing ? "Syncing…" : !store.syncMessage.isEmpty ? store.syncMessage : store.syncEnabled ? "Up to date." : "Off. Previous cloud backups or copies on other devices may remain.").font(.footnote)
         }
         Section("Daily trait insights"){
             Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
@@ -791,7 +799,7 @@ struct VaultView:View{
         }
         Button("Delete data from this device",role:.destructive){confirmDelete=true}.disabled(store.busy||(!store.dataUnlocked && !store.vaultExists))
     }.vaultScreen().navigationTitle("Private vault")
-    .confirmationDialog(store.syncEnabled ? "Delete your data from this device? The encrypted cloud copy stays, so you can restore it later." : "Delete your data from this device? Sync is off, so there is no other copy.",isPresented:$confirmDelete,titleVisibility:.visible){Button("Delete",role:.destructive,action:store.deleteVault)}
+    .confirmationDialog(store.syncEnabled ? "Delete your data from this device? The encrypted cloud copy stays, so you can restore it later." : "Delete your data from this device? It does not remove previously synced copies from iCloud, other devices, or exported files. Turn sync on, then off to request cloud-record deletion.",isPresented:$confirmDelete,titleVisibility:.visible){Button("Delete",role:.destructive,action:store.deleteVault)}
     }
 }
 
@@ -800,14 +808,15 @@ struct SettingsView:View{
     var body:some View{Form{
         Section("Research and account backend"){
             TextField("HTTPS origin",text:$store.backend).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-            Text("DNA is processed on device. Optional sync uploads only encrypted vault data. The backend also provides research and account services.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))
+            Text("DNA imports are processed on this device. Chat study retrieval also sends your question and text attachments, or generated research terms, to this backend. AI prompts go to the provider below; optional sync uploads encrypted vault records to iCloud.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))
         }
         Section("LLM provider"){
             Picker("Provider",selection:Binding(get:{store.provider},set:{store.selectProvider($0)})){Text("HuggingFace").tag("huggingface");Text("Ollama").tag("ollama");Text("nilAI").tag("nilai")}
             TextField("Model",text:$store.model).autocorrectionDisabled().textInputAutocapitalization(.never)
             SecureField("Your provider API key",text:$store.apiKey)
             if store.provider=="ollama"{TextField("Ollama hostname",text:$store.ollamaAddress).autocorrectionDisabled().textInputAutocapitalization(.never);TextField("Ollama port",text:$store.ollamaPort).keyboardType(.numberPad)}
-            if store.provider=="nilai"{Text("Leave the key blank for one-use backend delegation. Prompts go directly to nilAI; only your public key visits the backend.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))}
+            if store.provider=="nilai"{Text("Leave the key blank for one-use backend delegation. Prompts go directly to nilAI; only your public key visits the backend for delegation. Study retrieval separately sends question text or generated terms to the configured backend.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))}
+            if store.provider=="ollama"{Text("Requests use the configured Ollama endpoint; remote server operators may access their contents, and the connection may not be encrypted.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))}
         }
         Button("Save securely in Keychain"){do{try store.saveSettings()}catch{store.error=error.localizedDescription}}
         #if DEBUG

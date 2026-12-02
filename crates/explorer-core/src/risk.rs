@@ -91,7 +91,7 @@ pub fn analyze(input: &Value) -> Value {
     let risk_snp = parts[0];
     let base = parts.get(1).copied().unwrap_or("");
     let mut matches = Vec::new();
-    for snp in variants(snps) {
+    for snp in variants(snps).into_iter().filter(|snp| snp == risk_snp) {
         let Some(gt) = input
             .get("genotypes")
             .and_then(|g| g.get(&snp))
@@ -99,7 +99,7 @@ pub fn analyze(input: &Value) -> Value {
         else {
             continue;
         };
-        if !valid(gt) || (snp == risk_snp && !base.is_empty() && !gt.contains(base)) {
+        if !valid(gt) || (!base.is_empty() && !gt.contains(base)) {
             continue;
         }
         let result = score(gt, allele, size, kind);
@@ -125,5 +125,30 @@ mod numeric_tests {
     fn numeric_fast_path_preserves_javascript_prefix_parsing() {
         for (text,expected) in [("  +1.25  ",Some(1.25)),("-2.5e-2",Some(-0.025)),(".5",Some(0.5)),("1.25 units",Some(1.25)),("0x10",Some(0.0)),("1e+",Some(1.0)),("NaN",None),("inf",None),("-.5",Some(-0.5))] {assert_eq!(super::float(text),expected,"{text}");}
         assert_eq!(super::float("Infinity"),Some(f64::INFINITY));
+    }
+
+    #[test]
+    fn analysis_scores_only_the_study_risk_snp() {
+        let result=super::analyze(&serde_json::json!({"snps":"rs1 rs2","riskAllele":"rs2-G","effectSize":"2","effectType":"OR","genotypes":{"rs1":"TT","rs2":"AG"}}));
+        assert_eq!(result["userGenotype"],"AG");
+        assert_eq!(result["riskScore"],2.0);
+        assert_eq!(result["allMatches"].as_array().unwrap().len(),1);
+        assert_eq!(result["allMatches"][0]["snp"],"rs2");
+    }
+
+    #[test]
+    fn analysis_does_not_fall_back_to_a_non_risk_snp() {
+        let result=super::analyze(&serde_json::json!({"snps":"rs1 rs2","riskAllele":"rs2-G","effectSize":"2","effectType":"OR","genotypes":{"rs1":"TT"}}));
+        assert_eq!(result["hasMatch"],false);
+    }
+
+    #[test]
+    fn analysis_rejects_uncalled_and_non_risk_allele_genotypes() {
+        for genotype in ["", "00", "--", "AA"] {
+            let result=super::analyze(&serde_json::json!({"snps":"rs1 rs2","riskAllele":"rs2-G","effectSize":"2","effectType":"OR","genotypes":{"rs1":"GG","rs2":genotype}}));
+            assert_eq!(result["hasMatch"],false,"{genotype}");
+        }
+        let absent=super::analyze(&serde_json::json!({"snps":"rs1","riskAllele":"rs2-G","effectSize":"2","effectType":"OR","genotypes":{"rs1":"GG","rs2":"AG"}}));
+        assert_eq!(absent["hasMatch"],false);
     }
 }

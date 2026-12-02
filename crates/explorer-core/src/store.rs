@@ -204,8 +204,19 @@ fn analyze(store: &mut Store, input: &Value) -> Result<Value, String> {
         }
     }
     let matches = analysis::run(studies, analysis::Genotypes::Json(&genotypes), input["strict"] == true, text(input, "now"), false);
-    upsert(&store.conn, &matches, "catalog")?;
-    touch(&store.conn, "results")?;
+    let tx = store.conn.unchecked_transaction().map_err(sql)?;
+    for study in studies {
+        let Some(id) = study["id"].as_i64() else { continue };
+        let accession = text(study, "study_accession");
+        if accession.is_empty() { continue }
+        let previous = rows(&tx, "SELECT row FROM results WHERE source='catalog' AND study_id=?1", [id])?;
+        if previous.first().is_some_and(|row| text(row, "gwasId") == accession) {
+            tx.execute("DELETE FROM results WHERE source='catalog' AND study_id=?1", [id]).map_err(sql)?;
+        }
+    }
+    upsert(&tx, &matches, "catalog")?;
+    touch(&tx, "results")?;
+    tx.commit().map_err(sql)?;
     Ok(json!(matches))
 }
 

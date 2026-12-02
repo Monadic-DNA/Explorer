@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -339,17 +340,38 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
     }
 }
 
+private fun consentDestination(value: String, key: String): String {
+    val url=value.toHttpUrlOrNull() ?: return "Invalid destination (check Settings)"
+    val safe=url.newBuilder().username("").password("").query(null).fragment(null).build().toString()
+    return (if(value.endsWith("/"))safe else safe.removeSuffix("/")).let{if(key.isEmpty())it else it.replace(key,"[hidden]")}
+}
+
 @Composable private fun Consent(model: ExplorerModel){
-    val provider=mapOf("nilai" to "nilAI","huggingface" to "HuggingFace","ollama" to "Ollama")[model.provider]?:model.provider
+    val config=model.resolvedAIConfig()
+    val provider=config.getString("displayName")
+    val endpoint=consentDestination(config.getString("endpoint"),model.apiKey)
+    val backend=consentDestination(model.backend,model.apiKey)
+    val identifier=config.getString("identifier").let{if(model.apiKey.isEmpty())it else it.replace(model.apiKey,"[hidden]")}
     if(!model.shareResultsWithLLM){
-        // Consent is the gate to the feature, so it is a real button, not a checkbox under legal copy.
+        var reviewing by remember{mutableStateOf(false)}
         Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Button(onClick={model.shareResultsWithLLM=true}){Text("Share my matches with $provider")}
-            Text("Only matched results and optional profile and health summaries are sent. Raw DNA stays on this device.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick={reviewing=true}){Text("Review AI sharing")}
+            Text("Review what is shared with $provider and the Explorer backend before continuing.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if(reviewing)AlertDialog(
+            onDismissRequest={reviewing=false},
+            title={Text("Review AI sharing")},
+            text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("To $provider ($endpoint, model $identifier), AI requests may include matched SNPs and results, questions and chat history, profile details, and attached text or images. Study retrieval also sends your question, text attachments, or generated terms to the Explorer backend at $backend. Health summaries are included only when enabled. Raw DNA imports are processed on-device; optional sync separately uploads encrypted vault records. Revoking stops further work where possible but cannot recall data already sent.")
+                if(config.getString("provider")=="huggingface")Text("HuggingFace may route requests to third-party providers, including the provider specified by the model suffix.")
+                if(config.getString("provider")=="ollama")Text("The configured Ollama server operator may access requests; its connection may not be encrypted.")
+            }},
+            confirmButton={TextButton(onClick={reviewing=false;model.grantAISharing()}){Text("Share with $provider")}},
+            dismissButton={TextButton(onClick={reviewing=false}){Text("Cancel")}}
+        )
     } else Row(Modifier.fillMaxWidth().border(1.dp,MaterialTheme.colorScheme.outline,androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
         Text("Sharing matched results with $provider",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-        TextButton(onClick={model.shareResultsWithLLM=false}){Text("Revoke")}
+        TextButton(onClick=model::revokeAISharing){Text("Revoke")}
     }
 }
 /** The angles a Research answer looked at, collapsed by default as on the web. */
@@ -388,7 +410,7 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
     Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
         // On tablets the conversation stays a readable column instead of stretching to the screen edges.
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        val providerName=mapOf("nilai" to "nilAI","huggingface" to "HuggingFace","ollama" to "Ollama")[model.provider]?:model.provider
+        val providerName=model.resolvedAIConfig().getString("displayName")
         // One compact row: provider on the left, transcript actions on the right once a conversation exists.
         val ongoing=model.messages.isNotEmpty()&&model.shareResultsWithLLM
         var confirmNew by remember{mutableStateOf(false)}
@@ -406,7 +428,7 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
                     DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                         DropdownMenuItem(text={Text(if(model.premiumActive)"Research this in depth" else "Research this in depth • Premium")},enabled=!model.busy&&message.isNotBlank()&&model.resultCount>0,onClick={menu=false;model.research(message){message=""}})
                         DropdownMenuItem(text={Text("Provider: $providerName")},onClick={menu=false;openSettings()})
-                        DropdownMenuItem(text={Text("Revoke sharing")},onClick={menu=false;model.shareResultsWithLLM=false})
+                        DropdownMenuItem(text={Text("Revoke sharing")},onClick={menu=false;model.revokeAISharing()})
                     }
                 }
             }
@@ -418,8 +440,8 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
             }
             // Consent collapses to a single line once granted; the full checkbox plus privacy explainer remains the gate while it is off.
             if(model.shareResultsWithLLM)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Text("Sharing matched results with $providerName",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                TextButton(onClick={model.shareResultsWithLLM=false},contentPadding=PaddingValues(horizontal=6.dp,vertical=0.dp)){Text("Revoke",style=MaterialTheme.typography.bodySmall)}
+                Text("AI sharing allowed with $providerName",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                TextButton(onClick=model::revokeAISharing,contentPadding=PaddingValues(horizontal=6.dp,vertical=0.dp)){Text("Revoke",style=MaterialTheme.typography.bodySmall)}
             } else {
                 Consent(model)
             }
@@ -681,11 +703,11 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         if(!model.dataUnlocked) OutlinedButton(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock saved data")}
         else OutlinedButton(onClick=model::lockData,enabled=!model.busy){Text("Lock data")}
         Text("Sync across your devices",style=MaterialTheme.typography.titleLarge)
-        Text("Keep an end-to-end encrypted copy in your own Google Drive, in a hidden folder only Explorer can see, so a new Android device signed in to your Google account fills in automatically. Google asks for permission the first time. Monadic DNA never stores your data.")
+        Text("Encrypted sync records are stored in Google Drive app data, and the sync key is backed up through Google Play services Block Store when end-to-end encryption is available. Google handles account authorization and cloud storage; other app features can separately send prompts or search text to configured services.")
         Row(Modifier.fillMaxWidth().toggleable(value=model.syncEnabled,enabled=model.dataUnlocked&&!model.busy,role=Role.Switch,onValueChange={model.setSync(it)}),verticalAlignment=Alignment.CenterVertically){
             Text(if(model.syncEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.syncEnabled,onCheckedChange=null,enabled=model.dataUnlocked&&!model.busy)
         }
-        Text(when{!model.dataUnlocked->"Unlock to change sync.";model.syncing->"Syncing…";model.syncMessage.isNotBlank()->model.syncMessage;model.syncEnabled->"Up to date.";else->"Off. Data stays only on this device."},style=MaterialTheme.typography.bodySmall)
+        Text(when{!model.dataUnlocked->"Unlock to change sync.";model.syncing->"Syncing…";model.syncMessage.isNotBlank()->model.syncMessage;model.syncEnabled->"Up to date.";else->"Off. Previous cloud backups or copies on other devices may remain."},style=MaterialTheme.typography.bodySmall)
         if(model.syncEnabled&&model.restoreWarning.isNotBlank())Text(model.restoreWarning,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
         Text("Daily trait insights",style=MaterialTheme.typography.titleLarge)
         Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
@@ -695,19 +717,19 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         TextButton(onClick={confirm=true},enabled=!model.busy&&(model.dataUnlocked||model.dataVault.exists)){Text("Delete data from this device")}
     }
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Delete data from this device?")},
-        text={Text(if(model.syncEnabled)"This removes your DNA, results and personalization from this device. The encrypted cloud copy stays, so you can restore it later." else "This removes your DNA, results and personalization from this device. Sync is off, so there is no other copy.")},
+        text={Text(if(model.syncEnabled)"This removes your DNA, results and personalization from this device. The encrypted cloud copy stays, so you can restore it later." else "This removes your DNA, results and personalization from this device. It does not remove previously synced copies on Google Drive, other devices, or exported files. Turn sync on, then off to request cloud-record deletion.")},
         confirmButton={TextButton(onClick={confirm=false;model.deleteVault()}){Text("Delete")}},dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
 }
 
 @Composable private fun SettingsScreen(model: ExplorerModel){ScreenColumn{
     Text("AI settings",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
-    OutlinedTextField(value=model.backend,onValueChange={model.backend=it},label={Text("Explorer backend HTTPS origin")},modifier=Modifier.fillMaxWidth())
-    Text("The backend hosts the research catalog and account services. Your raw DNA stays on device.")
+    OutlinedTextField(value=model.backend,onValueChange=model::changeBackend,label={Text("Explorer backend HTTPS origin")},modifier=Modifier.fillMaxWidth())
+    Text("DNA imports are processed on this device. Chat study retrieval also sends your question and text attachments, or generated research terms, to this backend. AI prompts go to the provider below; optional sync uploads encrypted vault records to Google Drive.")
     Row{listOf("huggingface","ollama","nilai").forEach{provider->FilterChip(selected=model.provider==provider,onClick={model.selectProvider(provider)},label={Text(provider)},border=vaultChipBorder())}}
-    OutlinedTextField(value=model.model,onValueChange={model.model=it},label={Text("Model")},modifier=Modifier.fillMaxWidth())
-    OutlinedTextField(value=model.apiKey,onValueChange={model.apiKey=it},label={Text("Your provider API key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-    if(model.provider=="ollama"){OutlinedTextField(value=model.ollamaAddress,onValueChange={model.ollamaAddress=it},label={Text("Ollama hostname")});OutlinedTextField(value=model.ollamaPort,onValueChange={model.ollamaPort=it},label={Text("Ollama port")})}
-    if(model.provider=="nilai")Text("Leave the key blank to use one-use backend delegation. Prompts go directly from this device to nilAI; only your public key visits the backend.",style=MaterialTheme.typography.bodySmall)
+    OutlinedTextField(value=model.model,onValueChange=model::changeModel,label={Text("Model")},modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(value=model.apiKey,onValueChange=model::changeApiKey,label={Text("Your provider API key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+    if(model.provider=="ollama"){OutlinedTextField(value=model.ollamaAddress,onValueChange=model::changeOllamaAddress,label={Text("Ollama hostname")});OutlinedTextField(value=model.ollamaPort,onValueChange=model::changeOllamaPort,label={Text("Ollama port")});Text("Requests use the configured Ollama endpoint; remote server operators may access their contents, and the connection may not be encrypted.",style=MaterialTheme.typography.bodySmall)}
+    if(model.provider=="nilai")Text("Leave the key blank to use one-use backend delegation. Prompts go directly from this device to nilAI; only your public key visits the backend for delegation. Study retrieval separately sends question text or generated terms to the configured backend.",style=MaterialTheme.typography.bodySmall)
     Button(onClick={model.run("Saving settings"){model.settingsSaved()}},enabled=!model.busy){Text("Save securely")}
     // Debug builds only: lets developers test premium features without a Google Play purchase.
     if(BuildConfig.DEBUG){
@@ -770,7 +792,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                 VaultStarLoader()
                 Text(model.status,style=MaterialTheme.typography.titleMedium)
                 model.progress?.let{LinearProgressIndicator(progress={it},modifier=Modifier.fillMaxWidth(0.6f))}
-                Text("Everything runs on this device; nothing is uploaded.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("DNA import and matching run on this device. AI requests, study-search text and optional sync are sent as described in Privacy Policy.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(model.cancellable)TextButton(onClick=model::cancel){Text("Cancel")}
             }
         } else {
@@ -825,7 +847,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             // The backup offer is secondary: it sits below the product content, not above the hero.
             if(model.syncOffered)OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Keep your data on a new phone",style=MaterialTheme.typography.titleMedium)
-                Text("Explorer can keep an end-to-end encrypted copy in a hidden folder in your own Google Drive, so a new Android phone fills in automatically. Monadic DNA never stores your data.",style=MaterialTheme.typography.bodySmall)
+                Text("Encrypted sync records are stored in Google Drive app data, with the sync key backed up through Google Play services Block Store when end-to-end encryption is available. Google handles cloud storage and account access; other app features can separately send prompts or search text to configured services.",style=MaterialTheme.typography.bodySmall)
                 Row{Button(onClick={model.setSync(true)},enabled=!model.busy){Text("Turn on")};Spacer(Modifier.width(8.dp));TextButton(onClick=model::declineSync){Text("Not now")}}
             }}
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -854,7 +876,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                     if((model.resultCount==0)&&!model.busy)Button(onClick=model::runAll){Text("Find research matches")}
                 }
                 else {
-                    Text("Raw data from 23andMe, AncestryDNA, MyHeritage, FTDNA, LivingDNA, Mapmygenome or Monadic DNA. It never leaves this device.",style=MaterialTheme.typography.bodySmall)
+                    Text("Raw data from 23andMe, AncestryDNA, MyHeritage, FTDNA, LivingDNA, Mapmygenome or Monadic DNA is imported and analyzed on this device. AI sharing, attachments, and optional encrypted sync are separate.",style=MaterialTheme.typography.bodySmall)
                     if(!model.acceptedDisclaimer)TermsAgreement(onAgree=model::acceptTerms)
                     else Button(onClick={model.run("Preparing secure import"){model.unlockData();importDNA()}},enabled=!model.busy){Text("Choose DNA file")}
                 }
@@ -866,7 +888,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                 Button(onClick={go("Reports")},enabled=!model.busy){Text("Get my free Health report")}
             }}
             Step(2,"Tell us about you",done=model.personalized,enabled=variants>0){
-                Text("Two minutes here turns general findings into answers about you: Chat and Reports use your age, ancestry and health history. Everything is optional and stays encrypted on this device.",style=MaterialTheme.typography.bodySmall)
+                Text("Chat and Reports can use your optional age, ancestry and health history. Details are encrypted on this device, included in optional sync, and sent to your AI provider only when sharing is allowed.",style=MaterialTheme.typography.bodySmall)
                 if(variants>0&&!model.personalized)Row{Button(onClick={go("You")}){Text("Personalize")};TextButton(onClick=model::skipPersonalization){Text("Skip for now")}}
             }
             // Home switches to Chat and Reports once steps 1 and 2 are done, so step 3 is a preview here.
@@ -916,7 +938,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
 
 @Composable private fun YouScreen(model: ExplorerModel, done: ()->Unit, openVault: ()->Unit){ScreenColumn{
     Text("About you",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
-    Text("Optional details make Chat and Reports specific to you. They are encrypted on this device and only shared with your AI provider when you allow it.",style=MaterialTheme.typography.bodySmall)
+    Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional Google Drive sync, and shared with your selected AI provider only when you allow it.",style=MaterialTheme.typography.bodySmall)
     if(!model.dataUnlocked){OutlinedButton(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock to edit")}}
     else {
         // Personalization is collapsed by default, so Health and Your data are visible without scrolling.

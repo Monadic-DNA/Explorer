@@ -15,8 +15,8 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Reads Apple Health-style metrics from Health Connect and formats 30-day aggregates for LLM prompts.
- * Only aggregates ever leave the device, and only inside the existing share-with-provider consent.
+ * Reads Apple Health-style metrics from Health Connect and formats summaries for LLM prompts.
+ * Only summaries leave the device, and only inside the existing AI-sharing consent.
  */
 class HealthData(private val context: Context) {
 

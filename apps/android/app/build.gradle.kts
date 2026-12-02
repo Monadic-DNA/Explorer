@@ -43,7 +43,7 @@ android {
     // The bundled catalog snapshot is already zstd-compressed.
     androidResources { noCompress += "zst" }
     testOptions.unitTests.all {
-        it.systemProperty("jna.library.path", rootProject.file("../../target/release").absolutePath)
+        it.systemProperty("jna.library.path", providers.gradleProperty("explorerHostLibDir").orNull ?: rootProject.file("../../target/release").absolutePath)
         it.systemProperty("explorer.sample.dir", rootProject.file("../../.test-data/public-sample").absolutePath)
     }
 }

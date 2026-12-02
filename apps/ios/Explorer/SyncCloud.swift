@@ -71,7 +71,15 @@ final class CloudKitSyncCloud: SyncCloud {
     }
     func deleteAll() async throws {
         try ensureCloudKitAvailable()
-        _=try await database.modifyRecords(saving:[],deleting:Self.names.map(id))
+        let (_,deletions)=try await database.modifyRecords(saving:[],deleting:Self.names.map(id),atomically:false)
+        for name in Self.names {
+            guard let result=deletions[id(name)] else{throw Core.Failure(message:"iCloud did not confirm deletion of every sync record.")}
+            switch result {
+            case .success: continue
+            case .failure(let error as CKError) where error.code == .unknownItem: continue
+            case .failure(let error): throw error
+            }
+        }
     }
     /// The records the core syncs; see `RECORDS` in crates/explorer-core/src/sync.rs.
     private static let names=["genotype","results","customization","imported-results","report-passes"]

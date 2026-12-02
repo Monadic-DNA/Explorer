@@ -3,12 +3,12 @@ import SwiftUI
 import UIKit
 
 @MainActor final class ExplorerStore: NSObject, ObservableObject {
-    @Published var backend=DeviceStore.get("backend").isEmpty ? "https://explorer.monadicdna.com" : DeviceStore.get("backend")
-    @Published var provider=DeviceStore.get("provider").isEmpty ? "nilai" : DeviceStore.get("provider")
-    @Published var model=DeviceStore.get("model").isEmpty ? "gemma-4-26B-A4B-it" : DeviceStore.get("model")
-    @Published var apiKey=DeviceStore.get("api-key-"+(DeviceStore.get("provider").isEmpty ? "nilai":DeviceStore.get("provider")))
-    @Published var ollamaAddress=DeviceStore.get("ollama-address").isEmpty ? "localhost" : DeviceStore.get("ollama-address")
-    @Published var ollamaPort=DeviceStore.get("ollama-port").isEmpty ? "11434" : DeviceStore.get("ollama-port")
+    @Published var backend=DeviceStore.get("backend").isEmpty ? "https://explorer.monadicdna.com" : DeviceStore.get("backend") {didSet{if oldValue != backend{invalidateAIConsent();backendTask?.cancel()}}}
+    @Published var provider=DeviceStore.get("provider").isEmpty ? "nilai" : DeviceStore.get("provider") {didSet{if oldValue != provider{invalidateAIConsent()}}}
+    @Published var model=DeviceStore.get("model").isEmpty ? "gemma-4-26B-A4B-it" : DeviceStore.get("model") {didSet{if oldValue != model{invalidateAIConsent()}}}
+    @Published var apiKey=DeviceStore.get("api-key-"+(DeviceStore.get("provider").isEmpty ? "nilai":DeviceStore.get("provider"))) {didSet{if oldValue != apiKey{invalidateAIConsent()}}}
+    @Published var ollamaAddress=DeviceStore.get("ollama-address").isEmpty ? "localhost" : DeviceStore.get("ollama-address") {didSet{if oldValue != ollamaAddress{invalidateAIConsent()}}}
+    @Published var ollamaPort=DeviceStore.get("ollama-port").isEmpty ? "11434" : DeviceStore.get("ollama-port") {didSet{if oldValue != ollamaPort{invalidateAIConsent()}}}
     @Published var profile="" {didSet{customizationChanged()}}
     @Published var profileFields:[String:String]=[:] {didSet{customizationChanged()}}
     var profileSchema:[ProfileField] {
@@ -29,10 +29,10 @@ import UIKit
     /// The Chat action that can be retried after its latest request fails.
     @Published private(set) var chatRetryAction:String?
     @Published private(set) var personalizeSkipped=DeviceStore.get("personalize-skipped")=="true"
-    /// On-device health metrics (Apple Health) enrich prompts; only aggregates, only with provider consent.
+    /// On-device health metrics (Apple Health) enrich prompts with summaries, only with sharing consent.
     let health=HealthData()
     @Published private(set) var healthEnabled=DeviceStore.get("health-enabled")=="true"
-    func setHealthEnabled(_ on:Bool){healthEnabled=on;try? DeviceStore.put("health-enabled",on ? "true" : "")}
+    func setHealthEnabled(_ on:Bool){if healthEnabled != on{invalidateAIConsent()};healthEnabled=on;try? DeviceStore.put("health-enabled",on ? "true" : "")}
     /// The health prompt block for a topic, empty when disabled, unavailable, or without data.
     private func healthBlock(_ topic:String="") async -> String{
         guard healthEnabled,shareResultsWithLLM else{return ""}
@@ -76,10 +76,15 @@ import UIKit
     /// The personalization and Apple Health text shared for the current conversation's first answer; empty when none was shared.
     @Published private(set) var chatContextUsed=""
     /// Agreeing to the Terms of Service and Privacy Policy (which cover educational use) enables import. Persisted so it is asked once.
-    @Published var acceptedDisclaimer=DeviceStore.get("terms-accepted")=="v1"
-    func acceptTerms(){try? DeviceStore.put("terms-accepted","v1");acceptedDisclaimer=true}
-    @Published var shareResultsWithLLM=false
+    @Published var acceptedDisclaimer=DeviceStore.get("terms-accepted")=="v2"
+    func acceptTerms(){try? DeviceStore.put("terms-accepted","v2");acceptedDisclaimer=true}
+    @Published private(set) var shareResultsWithLLM=false
+    func grantAISharing(){shareResultsWithLLM=true}
+    func revokeAISharing(){shareResultsWithLLM=false;aiTask?.cancel()}
+    private func invalidateAIConsent(){revokeAISharing()}
     private var task:Task<Void,Never>?
+    private var aiTask:Task<Void,Never>?
+    private var backendTask:Task<Void,Never>?
     let billing = StoreBilling()
     /// Debug builds only: treat this device as Premium to test premium features without a purchase.
     @Published private(set) var debugPremium=false
@@ -247,7 +252,7 @@ import UIKit
         if self.syncEnabled{try await self.cloud.deleteAll()}
         _=try Core.call("store_sync_disable",try self.storeInput());try? self.syncKeys.delete()
         try DeviceStore.put("sync-on","false");self.syncEnabled=false;self.syncMessage=""
-        self.notice="Sync is off and the cloud copy is deleted. Your data stays on this device."
+        self.notice="Sync is off and the app deleted its live cloud records. Provider backups or copies on other devices may remain; your local data stays on this device."
     }}
     private func queueSync(){
         guard syncEnabled && dataUnlocked && !locking else{return}
@@ -297,17 +302,23 @@ import UIKit
         throw Core.Failure(message:"Another device keeps changing your data; sync will retry")
     }
     var variantCount:Int { metadata["count"] as? Int ?? 0 }
-    func work(_ label:String,chatActionOnFailure:String?=nil,_ operation:@escaping @MainActor () async throws -> Void){
+    func work(_ label:String,chatActionOnFailure:String?=nil,aiOperation:Bool=false,backendRequest:Bool=false,_ operation:@escaping @MainActor () async throws -> Void){
         guard !busy else{return}
         busy=true;status=label;error=nil;notice=nil;progress=nil;accessNeeded=nil;chatRetryAction=nil
         task=Task {
-            defer{busy=false;progress=nil}
+            defer{busy=false;progress=nil;if aiOperation{aiTask=nil};if backendRequest{backendTask=nil}}
             // Every change is already written to the encrypted store, so nothing remains to save afterwards.
             // error must be assigned before chatRetryAction: the error didSet clears the retry action.
-            do{try await operation();status="Complete"}catch is CancellationError{status="Cancelled"}catch{if Task.isCancelled{status="Cancelled"}else{self.error=error.localizedDescription;self.chatRetryAction=self.accessNeeded == nil ? chatActionOnFailure : nil}}
+            do{try Task.checkCancellation();try await operation();status="Complete"}catch is CancellationError{status="Cancelled"}catch{if Task.isCancelled{status="Cancelled"}else{self.error=error.localizedDescription;self.chatRetryAction=self.accessNeeded == nil ? chatActionOnFailure : nil}}
         }
+        if aiOperation{aiTask=task}
+        if backendRequest{backendTask=task}
     }
     func cancel(){task?.cancel()}
+    private func ensureAISharing() throws {
+        try Task.checkCancellation()
+        guard shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing with the selected AI provider first")}
+    }
     var cancellable:Bool{busy && !status.hasPrefix("Cancelled")}
     func origin() throws -> String {
         guard let url=URL(string:backend),url.user==nil,url.password==nil,url.query==nil,url.fragment==nil else{throw Core.Failure(message:"Enter an HTTPS backend origin")}
@@ -339,7 +350,7 @@ import UIKit
         for (key,value) in [("backend",backend),("provider",provider),("model",model),("api-key-"+provider,apiKey),("ollama-address",ollamaAddress),("ollama-port",ollamaPort)]{try DeviceStore.put(key,value)}
     }
     func selectProvider(_ next:String){do{try DeviceStore.put("api-key-"+provider,apiKey);provider=next;apiKey=DeviceStore.get("api-key-"+next)}catch{self.error="Unable to switch secure provider settings"}}
-    func browse(_ query:String,_ trait:String,semantic:Bool,offset:Int=0){work("Loading studies"){
+    func browse(_ query:String,_ trait:String,semantic:Bool,offset:Int=0){work("Loading studies",backendRequest:true){
         var components=URLComponents();components.queryItems=[URLQueryItem(name:"search",value:query),URLQueryItem(name:"trait",value:trait),URLQueryItem(name:"searchMode",value:semantic ? "similarity":"exact"),URLQueryItem(name:"limit",value:"50"),URLQueryItem(name:"offset",value:String(offset))]
         let data=try await self.api("/api/studies?"+(components.percentEncodedQuery ?? ""))
         self.studies=(data["data"] as? [[String:Any]] ?? []).map(Record.init)
@@ -393,10 +404,10 @@ import UIKit
     /// AI commentary on one matched result, as in the web's LLMCommentaryModal.
     @Published var commentary=""
     @Published var commentaryStudyId=0
-    func commentary(_ record:Record){work("Explaining with AI"){
+    func commentary(_ record:Record){work("Explaining with AI",aiOperation:true){
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing matched results with the selected provider first")}
         _=try await self.requireAccess("Chat")
-        let accessions=await self.similarStudies(record.text("disease_trait"),limit:5000)
+        let accessions=try await self.similarStudies(record.text("disease_trait"),limit:5000)
         let input=try self.storeInput(["studyId":record.id,"customization":(try Core.string("user_context",self.profileData()))+(await self.healthBlock(record.text("disease_trait"))),"accessions":accessions])
         let prompt=try await Task.detached{try Core.object("store_commentary_prompt",input)}.value
         self.commentaryStudyId=record.id;self.commentary=try await self.complete(prompt)
@@ -412,11 +423,11 @@ import UIKit
     func analyze(_ record:Record){work("Matching DNA on device"){
         guard self.dataUnlocked && self.variantCount>0 else{throw Core.Failure(message:"Unlock or import your DNA first")}
         let input=try self.storeInput(["studies":[record.raw],"now":ISO8601DateFormatter().string(from:Date())])
-        _=try await Task.detached{try Core.call("store_analyze",input)}.value
+        let matches=try await Task.detached{try Core.call("store_analyze",input)}.value as? [[String:Any]] ?? []
         try self.refreshResults();try await self.refreshTraitNotifications();self.queueSync()
-        self.notice=self.resultFor(record.id) != nil ? "Match saved to Results." : "Your DNA has no called genotype for this study's risk variant."
+        self.notice=matches.isEmpty ? "Your DNA has no matching called risk allele for this study." : "Match saved to Results."
     }}
-    func loadStudy(_ id:Int){work("Loading study"){
+    func loadStudy(_ id:Int){work("Loading study",backendRequest:true){
         let data=try await self.api("/api/studies?id=\(id)")
         self.selectedStudy=(data["data"] as? [[String:Any]] ?? []).first.map(Record.init)
     }}
@@ -485,6 +496,17 @@ import UIKit
         return type
     }
     private var llmConfig:[String:Any]{["provider":provider,"model":model,"huggingfaceApiKey":apiKey,"ollamaAddress":ollamaAddress,"ollamaPort":Int(ollamaPort) ?? 11434]}
+    private func consentDestination(_ value:String)->String{
+        guard var url=URLComponents(string:value),let scheme=url.scheme,["http","https"].contains(scheme.lowercased()),url.host != nil else{return "Invalid destination (check Settings)"}
+        url.user=nil;url.password=nil;url.query=nil;url.fragment=nil
+        return hideCredential(url.string ?? "Invalid destination (check Settings)")
+    }
+    private func hideCredential(_ value:String)->String{apiKey.isEmpty ? value : value.replacingOccurrences(of:apiKey,with:"[hidden]")}
+    var backendDestination:String{consentDestination(backend)}
+    var aiDestination:String{
+        guard let config=try? Core.object("llm_config",llmConfig),let endpoint=config["endpoint"] as? String,let model=config["identifier"] as? String else{return "Check your AI settings"}
+        return "\(consentDestination(endpoint)) • \(hideCredential(model))"
+    }
     /// Runs a prompt built by the core, which carries its own token and temperature limits.
     private func complete(_ prompt:[String:Any]) async throws -> String {
         var options:[String:Any]=["max_tokens":prompt["maxTokens"] ?? 0,"temperature":prompt["temperature"] ?? 0.7]
@@ -516,6 +538,7 @@ import UIKit
         catch is RateLimited{throw Core.Failure(message:"The AI provider is busy. Please wait a moment, then try again.")}
     }
     private func completeOnce(_ messages:[[String:Any]],options:[String:Any]) async throws -> String {
+        try ensureAISharing()
         let config=try Core.object("llm_config",llmConfig)
         let endpoint=(config["endpoint"] as? String ?? "").trimmingCharacters(in:CharacterSet(charactersIn:"/"));let identifier=config["identifier"] as? String ?? model
         if provider=="ollama"{
@@ -532,6 +555,7 @@ import UIKit
         if provider=="huggingface" && apiKey.isEmpty{throw Core.Failure(message:"Enter your own provider API key in Settings")}
         let bearer:String
         if provider=="nilai"{bearer=try await nilaiAuthorization(endpoint)}else{bearer=apiKey}
+        try ensureAISharing()
         let data=try await request(URL(string:endpoint+"/chat/completions")!,["model":identifier,"messages":messages,"stream":false].merging(options){$1},bearer:bearer)
         guard let choices=data["choices"] as? [[String:Any]],let message=choices.first?["message"] as? [String:Any],let content=message["content"] as? String else{throw Core.Failure(message:"Invalid provider response")};return content
     }
@@ -566,6 +590,7 @@ import UIKit
         }
     }
     private func streamOnce(_ messages:[[String:Any]],options:[String:Any],onDelta:@escaping @MainActor (String)->Void) async throws {
+        try ensureAISharing()
         let config=try Core.object("llm_config",llmConfig)
         let endpoint=(config["endpoint"] as? String ?? "").trimmingCharacters(in:CharacterSet(charactersIn:"/"));let identifier=config["identifier"] as? String ?? model
         if provider=="huggingface" && apiKey.isEmpty{throw Core.Failure(message:"Enter your own provider API key in Settings")}
@@ -591,6 +616,7 @@ import UIKit
         req.setValue("text/event-stream",forHTTPHeaderField:"Accept")
         if !bearer.isEmpty{req.setValue("Bearer \(bearer)",forHTTPHeaderField:"Authorization")}
         req.httpBody=try JSONSerialization.data(withJSONObject:body)
+        try ensureAISharing()
         let (bytes,response)=try await URLSession.shared.bytes(for:req)
         let status=(response as? HTTPURLResponse)?.statusCode ?? 0
         if status==429{throw RateLimited()}
@@ -640,7 +666,7 @@ import UIKit
         persistWork()
     }
     /// `onSent` runs once a reply has arrived, so a failed send keeps the user's question.
-    func sendChat(_ message:String,onSent:@escaping @MainActor ()->Void={}){work("Asking selected provider",chatActionOnFailure:"chat"){
+    func sendChat(_ message:String,onSent:@escaping @MainActor ()->Void={}){work("Asking selected provider",chatActionOnFailure:"chat",aiOperation:true){
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing matched results with the selected provider first")}
         guard !message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !self.chatAttachments.isEmpty else{throw Core.Failure(message:"Enter a message")}
         _=try await self.requireAccess("Chat")
@@ -651,7 +677,7 @@ import UIKit
         let first=self.messages.isEmpty
         if first{self.status="Finding your most relevant results…"}
         // Attachment text guides retrieval too, so a lipid report pulls lipid studies rather than generic question words.
-        let accessions=first ? await self.similarStudies(question,limit:5000) : []
+        let accessions=first ? try await self.similarStudies(question,limit:5000) : []
         self.status="Asking the AI provider…"
         let summaryText=(try Core.string("user_context",self.profileData()))+(await self.healthBlock(message))
         let input=try self.storeInput(["query":question,"llmDescription":try Core.string("llm_description",self.llmConfig),"summary":summaryText,"accessions":accessions,"history":self.messages.map{["role":$0.0,"content":$0.1]}])
@@ -688,12 +714,16 @@ import UIKit
         onSent()
     }}
     /// Studies most similar to the text, from the stateless semantic search; empty when unavailable.
-    private func similarStudies(_ text:String,limit:Int) async -> [String] {
-        let found=(try? await api("/api/similar-studies",["query":text,"limit":limit]))?["studies"] as? [[String:Any]] ?? []
-        return found.compactMap{$0["study_accession"] as? String}
+    private func similarStudies(_ text:String,limit:Int) async throws -> [String] {
+        try ensureAISharing()
+        do{
+            let data=try await api("/api/similar-studies",["query":text,"limit":limit])
+            try ensureAISharing()
+            return (data["studies"] as? [[String:Any]] ?? []).compactMap{$0["study_accession"] as? String}
+        }catch is CancellationError{throw CancellationError()}catch{try Task.checkCancellation();return []}
     }
     /// Research in Chat (premium): the shared core's multi-angle pipeline, identical to the web.
-    func research(_ question:String,onSent:@escaping @MainActor ()->Void={}){work("Researching",chatActionOnFailure:"research"){
+    func research(_ question:String,onSent:@escaping @MainActor ()->Void={}){work("Researching",chatActionOnFailure:"research",aiOperation:true){
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing matched results with the selected provider first")}
         guard self.resultCount>0 else{throw Core.Failure(message:"Add your DNA file first so there are matches to research")}
         _=try await self.requireAccess("Research")
@@ -705,7 +735,7 @@ import UIKit
         for (index,keyword) in keywords.enumerated() {
             try Task.checkCancellation()
             self.status="Angle \(index+1) of \(keywords.count): \(keyword)";self.progress=Double(index)/Double(keywords.count+1)
-            let accessions=await self.similarStudies(keyword,limit:1000)
+            let accessions=try await self.similarStudies(keyword,limit:1000)
             let input=try self.storeInput(["query":question,"keyword":keyword,"customization":customization,"llmDescription":description,"accessions":accessions])
             let prompt=try await Task.detached{try Core.object("store_research_angle_prompt",input)}.value
             let count=prompt["resultsCount"] as? Int ?? 0
@@ -722,7 +752,7 @@ import UIKit
         self.persistWork()
         onSent()
     }}
-    func generateReport(_ kind:String){work("Generating report"){
+    func generateReport(_ kind:String){work("Generating report",aiOperation:true){
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing results with the selected provider first")}
         guard self.resultCount>0 else{throw Core.Failure(message:"Add your DNA file first so there are matches to report on")}
         let pass=try await self.requireAccess(kind)

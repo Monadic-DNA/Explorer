@@ -2,8 +2,8 @@ import Foundation
 import HealthKit
 
 /**
- * Reads metrics from Apple Health and formats 30-day aggregates for LLM prompts.
- * Only aggregates ever leave the device, and only inside the existing share-with-provider consent.
+ * Reads metrics from Apple Health and formats summaries for LLM prompts.
+ * Only summaries leave the device, and only inside the existing AI-sharing consent.
  */
 final class HealthData{
     private let store=HKHealthStore()

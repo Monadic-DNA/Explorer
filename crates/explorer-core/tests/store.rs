@@ -93,6 +93,24 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
 }
 
 #[test]
+fn reanalysis_removes_an_obsolete_catalog_match() {
+    let dir = temp("reanalysis");
+    let store = open(&dir, 1);
+    ok(store_import_genotype(store, DNA.as_bytes().to_vec(), "genome.txt".into()));
+    let mut study=json!({"id":9,"study_accession":"GCST9","disease_trait":"Example","snps":"rs1 rs2","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.5"});
+    call("store_analyze",json!({"store":store,"studies":[study.clone()],"now":NOW})).unwrap();
+    assert_eq!(call("store_result",json!({"store":store,"studyId":9})).unwrap()["matchedSnp"],"rs1");
+    study["strongest_snp_risk_allele"]=json!("rs9-G");
+    study["study_accession"]=json!("GCST10");
+    call("store_analyze",json!({"store":store,"studies":[study.clone()],"now":NOW})).unwrap();
+    assert_eq!(call("store_result",json!({"store":store,"studyId":9})).unwrap()["gwasId"],"GCST9");
+    study["study_accession"]=json!("GCST9");
+    call("store_analyze",json!({"store":store,"studies":[study],"now":NOW})).unwrap();
+    assert_eq!(call("store_result",json!({"store":store,"studyId":9})).unwrap(),Value::Null);
+    store_close(store);
+}
+
+#[test]
 fn the_store_is_encrypted_and_rejects_the_wrong_key() {
     let dir = temp("key");
     let store = open(&dir, 7);

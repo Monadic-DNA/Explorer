@@ -9,6 +9,9 @@ import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
@@ -36,10 +39,45 @@ class ExplorerUiTest {
         activity.onNodeWithText("Reports").performClick()
         activity.onNodeWithText("Reports summarize your matches",substring=true).assertIsDisplayed()
         activity.onNodeWithText("Timing, passes and providers").performClick()
-        activity.onNodeWithText("Health is free",substring=true).assertIsDisplayed()
-        activity.onNodeWithText("Generation can take a few minutes",substring=true).assertIsDisplayed()
-        activity.onNodeWithText("Educational research, not medical advice",substring=true).assertIsDisplayed()
-        activity.onNodeWithText("Raw DNA stays on this device",substring=true).assertIsDisplayed()
+        activity.onNodeWithText("Health is free",substring=true).performScrollTo().assertIsDisplayed()
+        activity.onNodeWithText("Generation can take a few minutes",substring=true).performScrollTo().assertIsDisplayed()
+        activity.onNodeWithText("Educational research, not medical advice",substring=true).performScrollTo().assertIsDisplayed()
+        activity.onNodeWithText("Review AI sharing").performScrollTo().performClick()
+        activity.onNodeWithText("AI requests may include",substring=true).assertIsDisplayed()
+    }
+    @Test fun providerAndOllamaChangesRevokeConsentAndCancelWork() {
+        val model=ViewModelProvider(activity.activity)[ExplorerModel::class.java]
+        val original=Triple(model.provider,model.model,model.ollamaAddress to model.ollamaPort)
+        activity.activity.runOnUiThread {
+            model.selectProvider("huggingface")
+            model.grantAISharing()
+            model.selectProvider("huggingface")
+        }
+        activity.waitForIdle()
+        assertTrue(model.shareResultsWithLLM)
+        activity.activity.runOnUiThread { model.selectProvider("ollama") }
+        activity.waitForIdle()
+        assertFalse(model.shareResultsWithLLM)
+        activity.activity.runOnUiThread {
+            model.grantAISharing()
+            model.changeOllamaAddress(model.ollamaAddress+".local")
+        }
+        activity.waitForIdle()
+        assertFalse(model.shareResultsWithLLM)
+        activity.activity.runOnUiThread {
+            model.grantAISharing()
+            model.runScoped("Cancellation test",ExplorerModel.TaskKind.AI){awaitCancellation()}
+        }
+        activity.waitUntil(5_000){model.busy}
+        activity.activity.runOnUiThread { model.revokeAISharing() }
+        activity.waitUntil(5_000){!model.busy}
+        assertEquals("Cancelled",model.status)
+        activity.activity.runOnUiThread {
+            model.selectProvider(original.first)
+            model.changeModel(original.second)
+            model.changeOllamaAddress(original.third.first)
+            model.changeOllamaPort(original.third.second)
+        }
     }
     @Test fun youScreenCanScrollToDataActions() {
         activity.onNodeWithText("You").performClick()

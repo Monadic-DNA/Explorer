@@ -65,6 +65,10 @@ class TraitNotificationTest {
         })
         Thread.sleep(500)
         notifications.setEnabled(false)
+        repeat(20) {
+            if(manager.activeNotifications.none{it.id == 20789})return@repeat
+            Thread.sleep(100)
+        }
         assertTrue(manager.activeNotifications.none{it.id == 20789})
         assertTrue(!notifications.enabled)
     }
