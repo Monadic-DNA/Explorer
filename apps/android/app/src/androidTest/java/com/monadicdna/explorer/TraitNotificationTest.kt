@@ -72,4 +72,11 @@ class TraitNotificationTest {
         assertTrue(manager.activeNotifications.none{it.id == 20789})
         assertTrue(!notifications.enabled)
     }
+
+    @Test fun staleAlarmIdsAreClearedWhenTheirPendingIntentsAreMissing() {
+        val prefs=context.getSharedPreferences("trait-notifications",android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("alarmIds","198765,198766").commit()
+        TraitNotifications(context).setEnabled(false)
+        assertTrue(!prefs.contains("alarmIds"))
+    }
 }

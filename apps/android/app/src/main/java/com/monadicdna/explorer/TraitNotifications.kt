@@ -66,7 +66,7 @@ class TraitNotifications(private val context: Context) {
     private fun cancelAlarms() {
         val ids = prefs.getString(ALARM_IDS, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
         for (id in ids) {
-            alarms.cancel(PendingIntent.getBroadcast(context, id, Intent(context, TraitNotificationReceiver::class.java), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE))
+            PendingIntent.getBroadcast(context, id, Intent(context, TraitNotificationReceiver::class.java), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let(alarms::cancel)
         }
         prefs.edit().remove(ALARM_IDS).apply()
     }
