@@ -56,6 +56,9 @@ final class SecureDataVaultTests:XCTestCase {
         handle=try XCTUnwrap(reopened["handle"] as? Int)
         XCTAssertEqual(try Core.object("store_metadata",["store":handle])["count"] as? Int,1)
         XCTAssertEqual((try Core.object("store_customization",["store":handle])["fields"] as? [String:String])?["age"],"42")
+        XCTAssertEqual(try Core.call("store_result_count",["store":handle]) as? Int,0)
+        let candidates=try XCTUnwrap(try Core.call("store_notification_candidates",["store":handle]) as? [[String:Any]])
+        XCTAssertTrue(candidates.isEmpty)
         await restarted.lock(handle)
         // Another device's key cannot open it.
         do{_=try await SecureDataVault(protector:TestVaultProtector(),directory:root).unlock();XCTFail("Another device key opened the store")}catch{}

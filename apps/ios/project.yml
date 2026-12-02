@@ -13,6 +13,10 @@ targets:
   Explorer:
     type: application
     platform: iOS
+    preBuildScripts:
+      - name: Build Rust core
+        script: /bin/bash "${SRCROOT}/../../scripts/build-ios-core.sh"
+        basedOnDependencyAnalysis: false
     sources:
       - Explorer
       - Generated/ExplorerCore.swift
