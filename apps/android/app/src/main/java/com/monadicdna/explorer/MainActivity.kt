@@ -718,6 +718,7 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Row(Modifier.fillMaxWidth().toggleable(value=model.notificationsEnabled,enabled=!model.busy,role=Role.Switch,onValueChange=model::changeNotificationsEnabled),verticalAlignment=Alignment.CenterVertically){
             Text(if(model.notificationsEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.notificationsEnabled,onCheckedChange=null,enabled=!model.busy)
         }
+        TextButton(onClick=model::testTraitNotification,enabled=!model.busy&&model.notificationsEnabled){Text("Send test notification in 15 seconds")}
         TextButton(onClick={confirm=true},enabled=!model.busy&&(model.dataUnlocked||model.dataVault.exists)){Text("Delete data from this device")}
     }
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Delete data from this device?")},

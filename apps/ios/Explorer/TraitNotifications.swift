@@ -79,8 +79,27 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         defaults.set(identifiers, forKey: identifiersKey)
     }
 
+    func scheduleTest() async -> Bool {
+        guard enabled, let queue=loadQueue(), let candidate=queue.first,
+              let studyId=candidate["studyId"] as? Int, let trait=candidate["traitName"] as? String else{return false}
+        var settings=await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _=try? await center.requestAuthorization(options:[.alert,.sound])
+            settings=await center.notificationSettings()
+        }
+        guard [.authorized,.provisional,.ephemeral].contains(settings.authorizationStatus) else{return false}
+        let content=UNMutableNotificationContent()
+        content.title=trait;content.body="Explore your matched \(trait) finding in Explorer.";content.sound = .default;content.userInfo=["studyId":studyId]
+        let identifier="trait-test";center.removePendingNotificationRequests(withIdentifiers:[identifier]);center.removeDeliveredNotifications(withIdentifiers:[identifier])
+        do{
+            try await center.add(UNNotificationRequest(identifier:identifier,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:15,repeats:false)))
+            return true
+        }catch{return false}
+    }
+
     func clear() async {
-        await removeScheduled(removeDelivered: true)
+        center.removePendingNotificationRequests(withIdentifiers:["trait-test"]);center.removeDeliveredNotifications(withIdentifiers:["trait-test"])
+        await removeScheduled(removeDelivered:true)
         defaults.removeObject(forKey: queueKey)
         defaults.removeObject(forKey: ExplorerAppDelegate.pendingStudyIdKey)
     }

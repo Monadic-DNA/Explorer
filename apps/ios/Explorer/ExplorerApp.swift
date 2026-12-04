@@ -796,6 +796,7 @@ struct VaultView:View{
         Section("Daily trait insights"){
             Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
             Toggle("Notifications",isOn:Binding(get:{store.notificationsEnabled},set:{store.setNotificationsEnabled($0)})).disabled(store.busy)
+            Button("Send test notification in 15 seconds",action:store.testTraitNotification).disabled(store.busy||!store.notificationsEnabled)
         }
         Button("Delete data from this device",role:.destructive){confirmDelete=true}.disabled(store.busy||(!store.dataUnlocked && !store.vaultExists))
     }.vaultScreen().navigationTitle("Private vault")

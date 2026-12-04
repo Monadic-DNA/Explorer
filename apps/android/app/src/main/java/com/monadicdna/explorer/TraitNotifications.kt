@@ -39,13 +39,14 @@ class TraitNotifications(private val context: Context) {
     }
 
     fun schedule() {
-        cancelAlarms()
+        cancelAlarms(includeTest=false)
         if (!enabled || !canNotify()) return
         val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrNull() ?: return
         if (queue.length() == 0) return
         ensureChannel()
         val firstDay = ZonedDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
         val ids = mutableListOf<Int>()
+        if(prefs.getString(ALARM_IDS,"").orEmpty().split(',').contains(TEST_REQUEST_CODE.toString()))ids.add(TEST_REQUEST_CODE)
         repeat(30) { index ->
             val candidate = queue.getJSONObject(floorMod(firstDay.toLocalDate().toEpochDay() + index, queue.length()).toInt())
             val trigger = firstDay.plusDays(index.toLong())
@@ -57,18 +58,31 @@ class TraitNotifications(private val context: Context) {
         prefs.edit().putString(ALARM_IDS, ids.joinToString(",")).apply()
     }
 
+    fun scheduleTest(): Boolean {
+        if (!enabled || !canNotify()) return false
+        val candidate=runCatching { JSONArray(prefs.getString(QUEUE,"[]")).optJSONObject(0) }.getOrNull() ?: return false
+        ensureChannel()
+        val alarm=PendingIntent.getBroadcast(context,TEST_REQUEST_CODE,alarmIntent(candidate,TEST_REQUEST_CODE),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+15_000,alarm)
+        val ids=prefs.getString(ALARM_IDS,"").orEmpty().split(',').toMutableSet();ids.add(TEST_REQUEST_CODE.toString())
+        prefs.edit().putString(ALARM_IDS,ids.filter{it.isNotBlank()}.joinToString(",")).apply()
+        return true
+    }
+
     fun clear() {
         cancelAlarms()
         NotificationManagerCompat.from(context).cancelAll()
         prefs.edit().remove(QUEUE).apply()
     }
 
-    private fun cancelAlarms() {
+    private fun cancelAlarms(includeTest:Boolean=true) {
         val ids = prefs.getString(ALARM_IDS, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
         for (id in ids) {
-            PendingIntent.getBroadcast(context, id, Intent(context, TraitNotificationReceiver::class.java), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let(alarms::cancel)
+            if(!includeTest&&id==TEST_REQUEST_CODE)continue
+            PendingIntent.getBroadcast(context, id, Intent(context, TraitNotificationReceiver::class.java), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let{alarms.cancel(it);it.cancel()}
         }
-        prefs.edit().remove(ALARM_IDS).apply()
+        val remaining=ids.filter{!includeTest&&it==TEST_REQUEST_CODE}.joinToString(",")
+        val editor=prefs.edit();if(remaining.isEmpty())editor.remove(ALARM_IDS) else editor.putString(ALARM_IDS,remaining);editor.apply()
     }
 
     private fun alarmIntent(candidate: JSONObject, requestCode: Int) = Intent(context, TraitNotificationReceiver::class.java)
@@ -87,6 +101,7 @@ class TraitNotifications(private val context: Context) {
 
     companion object {
         const val EXTRA_STUDY_ID = "com.monadicdna.explorer.notification.STUDY_ID"
+        internal const val TEST_REQUEST_CODE = 990_001
         private const val EXTRA_TRAIT = "trait"
         private const val EXTRA_NOTIFICATION_ID = "notificationId"
         private const val CHANNEL_ID = "daily-dna-insights"

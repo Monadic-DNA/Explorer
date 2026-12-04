@@ -387,6 +387,12 @@ import UIKit
         notificationsEnabled=on
         Task{await traitNotifications.setEnabled(on);if on && storeHandle != nil{try? await refreshTraitNotifications()}}
     }
+    func testTraitNotification(){
+        notice=nil
+        Task{notice=await traitNotifications.scheduleTest() ?
+            "Test notification scheduled in 15 seconds. Leave Explorer to see it; your normal morning schedule is unchanged." :
+            "Enable notifications in system settings and have at least one matched trait before testing."}
+    }
     func openTraitNotification(_ studyId:Int){
         guard studyId>=0 else{return}
         pendingNotificationStudyId=studyId;pendingNotificationCommentaryStudyId=nil

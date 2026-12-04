@@ -28,6 +28,18 @@ class TraitNotificationTest {
     }
     @After fun cleanUp() { manager.cancel(20789) }
 
+    @Test fun testNotificationSurvivesDailyRefreshAndCanBeCancelled() {
+        val notifications=TraitNotifications(context)
+        notifications.replaceQueue(org.json.JSONArray().put(json("studyId" to 219640,"traitName" to "Eye color")))
+        assertTrue(notifications.scheduleTest())
+        notifications.schedule()
+        val pending=android.app.PendingIntent.getBroadcast(context,TraitNotifications.TEST_REQUEST_CODE,Intent(context,TraitNotificationReceiver::class.java),android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE)
+        assertTrue("Refresh cancelled the test alarm",pending!=null)
+        notifications.clear()
+        val cancelled=android.app.PendingIntent.getBroadcast(context,TraitNotifications.TEST_REQUEST_CODE,Intent(context,TraitNotificationReceiver::class.java),android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE)
+        assertTrue("Opt-out left the test alarm pending",cancelled==null)
+    }
+
     @Test fun deliveryNamesTheTraitAndCarriesItsStudyId() {
         assertTrue("notification manager ${androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()}, permission ${androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)}", TraitNotifications(context).canNotify())
         TraitNotifications(context).setEnabled(true)

@@ -408,6 +408,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         notificationsEnabled=on;traitNotifications.setEnabled(on)
         if(on)viewModelScope.launch{runCatching{if(storeHandle!=null)refreshTraitNotifications()}}
     }
+    fun testTraitNotification() {
+        notice=if(traitNotifications.scheduleTest())"Test notification scheduled in 15 seconds. Leave Explorer to see it; your normal morning schedule is unchanged."
+        else "Enable notifications in system settings and have at least one matched trait before testing."
+    }
     fun openTraitNotification(studyId: Int) {
         if(studyId<0)return
         pendingNotificationStudyIds.addLast(studyId)
