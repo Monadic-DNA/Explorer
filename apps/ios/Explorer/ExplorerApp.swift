@@ -450,19 +450,19 @@ struct StudyView:View{
     var body:some View{List{
         Section{
             Text(record.text("disease_trait")).font(VaultStyle.heading(24));Text(record.text("study"))
-            Button("Match my DNA on device"){store.analyze(record)}.disabled(store.busy || !hasDNA)
-            if !hasDNA{Text(store.dataUnlocked ? "Add your DNA file on Home to match this study." : "Unlock your saved data to match this study.").font(.footnote).foregroundStyle(.secondary)}
-        }
-        if let result=store.resultFor(record.id){
-            Section("Your match"){ResultView(record:result)}
-            // AI commentary needs a stored result and consent to send matches to the provider.
-            Section("AI commentary"){
-                if !store.shareResultsWithLLM{ProviderConsent()}
-                Button("Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
-                if store.busy{Text(store.status).font(.footnote)}
-                if store.commentaryStudyId==record.id && !store.commentary.isEmpty{Text(.init(store.commentary)).textSelection(.enabled)}
+            if let result=store.resultFor(record.id){
+                Section("Your match"){ResultView(record:result)}
+                // AI commentary needs a stored result and consent to send matches to the provider.
+                Section("AI commentary"){
+                    if !store.shareResultsWithLLM{ProviderConsent()}
+                    Button("Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
+                    if store.busy{Text(store.status).font(.footnote)}
+                    if store.commentaryStudyId==record.id && !store.commentary.isEmpty{Text(.init(store.commentary)).textSelection(.enabled)}
+                }
+            } else {
+                Button("Match my DNA on device"){store.analyze(record)}.disabled(store.busy || !hasDNA)
+                if !hasDNA{Text(store.dataUnlocked ? "Add your DNA file on Home to match this study." : "Unlock your saved data to match this study.").font(.footnote).foregroundStyle(.secondary)}
             }
-        }
         Section{
             Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match card shows your genotype-adjusted value; the study values below are the published per-allele estimates.").font(.footnote).foregroundStyle(.secondary)
         }
@@ -551,17 +551,17 @@ struct ProviderConsent:View{
             // Consent is the gate to the feature, so it is a real button, not a checkbox under legal copy.
             VStack(alignment:.leading,spacing:6){
                 Button("Review AI sharing"){reviewing=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                Text("Review what is shared with \(providerName) and the Explorer backend before continuing.").font(.footnote).foregroundStyle(.secondary)
+                Text("Review what is shared with \(providerName) and the Explorer backend before continuing. Approval applies across Explorer until you withdraw it in AI settings.").font(.footnote).foregroundStyle(.secondary)
             }
             .sheet(isPresented:$reviewing){NavigationStack{ScrollView{VStack(alignment:.leading,spacing:12){
                 Text("AI destination: \(store.aiDestination)\nStudy-search backend: \(store.backendDestination)")
-                Text("To \(providerName), AI requests may include matched SNPs and results, questions and chat history, profile details, and attached text or images. Study retrieval also sends your question, text attachments, or generated terms to the configured Explorer backend. Health summaries are included only when enabled. Raw DNA imports are processed on-device; optional sync separately uploads encrypted vault records. Revoking stops further work where possible but cannot recall data already sent.")
+                Text("To \(providerName), AI requests may include matched SNPs and results, questions and chat history, profile details, and attached text or images. Study retrieval also sends your question, text attachments, or generated terms to the configured Explorer backend. Health summaries are included only when enabled. Raw DNA imports are processed on-device; optional sync separately uploads encrypted vault records. This approval applies across Explorer, including after AI settings change, until you withdraw it in AI settings. Revoking stops further work where possible but cannot recall data already sent.")
                 if store.provider=="huggingface"{Text("Hugging Face may route requests to a third-party inference provider; check its current privacy terms.")}
                 if store.provider=="ollama"{Text("The configured Ollama server operator may access requests; its connection may not be encrypted.")}
                 Button("Share with \(providerName)"){store.grantAISharing();reviewing=false}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
             }.padding()}.navigationTitle("Review AI sharing").toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){reviewing=false}}}}}
         } else {
-            HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.revokeAISharing()}.font(.footnote)}
+            HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Withdraw consent"){store.revokeAISharing()}.font(.footnote)}
                 .padding(.horizontal,12).padding(.vertical,8)
                 .overlay(RoundedRectangle(cornerRadius:16).stroke(Color.secondary.opacity(0.4),lineWidth:1))
         }
@@ -599,7 +599,7 @@ struct ChatView:View{
                 NavigationLink("Change"){SettingsView()}.font(.footnote)
                 Spacer()
             }.padding(.horizontal)
-            if store.shareResultsWithLLM{HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Revoke"){store.revokeAISharing()}.font(.footnote)}.padding(.horizontal)}
+            if store.shareResultsWithLLM{HStack{Text("AI sharing allowed with \(providerName)").font(.footnote);Spacer();Button("Withdraw consent"){store.revokeAISharing()}.font(.footnote)}.padding(.horizontal)}
             else{ProviderConsent().padding(.horizontal)}
         }
         }
@@ -817,6 +817,10 @@ struct SettingsView:View{
             if store.provider=="ollama"{TextField("Ollama hostname",text:$store.ollamaAddress).autocorrectionDisabled().textInputAutocapitalization(.never);TextField("Ollama port",text:$store.ollamaPort).keyboardType(.numberPad)}
             if store.provider=="nilai"{Text("Leave the key blank for one-use backend delegation. Prompts go directly to nilAI; only your public key visits the backend for delegation. Study retrieval separately sends question text or generated terms to the configured backend.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))}
             if store.provider=="ollama"{Text("Requests use the configured Ollama endpoint; remote server operators may access their contents, and the connection may not be encrypted.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))}
+        }
+        Section("AI sharing"){
+            Text("Approval covers all AI features and provider changes until you withdraw it here. It does not authorize sending raw DNA files.").font(.footnote)
+            ProviderConsent()
         }
         Button("Save securely in Keychain"){do{try store.saveSettings()}catch{store.error=error.localizedDescription}}
         #if DEBUG

@@ -27,7 +27,9 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     val traitNotifications = TraitNotifications(app)
     var notificationsEnabled by mutableStateOf(traitNotifications.enabled)
         private set
-    private var pendingNotificationStudyId: Int? = null
+    private val pendingNotificationStudyIds = ArrayDeque<Int>()
+    private var pendingNotificationCommentaryStudyId: Int? = null
+    private var notificationJob: Job? = null
     /** Handle of the open encrypted store (docs/native-data-store.md); null while locked. */
     var storeHandle: Long? = null
         private set
@@ -72,16 +74,16 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var reportQuestions by mutableStateOf<List<String>>(emptyList())
     /** Set when a fresh report completes, so the app presents it in the report sheet. */
     var reportSheetOpen by mutableStateOf(false)
-    var shareResultsWithLLM by mutableStateOf(false)
+    var shareResultsWithLLM by mutableStateOf(store.get("ai-sharing-consent")=="v1")
         private set
-    fun grantAISharing(){shareResultsWithLLM=true}
-    fun revokeAISharing(){shareResultsWithLLM=false;if(taskKind==TaskKind.AI)task?.cancel()}
-    private fun invalidateAIConsent(){revokeAISharing()}
+    fun grantAISharing(){store.put("ai-sharing-consent","v1");shareResultsWithLLM=true;processPendingNotifications()}
+    fun revokeAISharing(){store.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;if(taskKind==TaskKind.AI)task?.cancel()}
+    private fun cancelAIForSettingsChange(){if(taskKind==TaskKind.AI)task?.cancel()}
     /** On-device health metrics (Health Connect) enrich prompts with summaries, only with sharing consent. */
     val health=HealthData(app)
     var healthEnabled by mutableStateOf(store.get("healthEnabled")=="1")
         private set
-    fun changeHealthEnabled(on: Boolean){if(healthEnabled!=on)invalidateAIConsent();healthEnabled=on;store.put("healthEnabled",if(on)"1" else "")}
+    fun changeHealthEnabled(on: Boolean){if(healthEnabled!=on)cancelAIForSettingsChange();healthEnabled=on;store.put("healthEnabled",if(on)"1" else "")}
     /** The health prompt block for a topic, empty when disabled, unavailable, or without data. */
     private suspend fun healthBlock(topic: String=""): String{
         if(!healthEnabled||!shareResultsWithLLM)return ""
@@ -220,7 +222,6 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         restoreWork()
         refreshResults();refreshDashboard()
         dataUnlocked=true;restorable=false;storageMessage="Saved on this device"
-        openPendingNotification()
         setUpSync()
     }
     fun unlockSavedData()=run("Unlocking saved data"){unlockData()}
@@ -231,6 +232,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun lockData() {
         if(lockJob?.isActive==true)return
+        pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null
+        notificationJob?.cancel();notificationJob=null
         val running=task
         locking=true
         lockJob=viewModelScope.launch {
@@ -366,12 +369,12 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         profileData()
         listOf("backend" to backend,"provider" to provider,"model" to model,"api-key-$provider" to apiKey,"ollama-address" to ollamaAddress,"ollama-port" to ollamaPort).forEach{store.put(it.first,it.second)}
     }
-    fun selectProvider(next: String) { try { store.put("api-key-$provider",apiKey);if(provider!=next)invalidateAIConsent();provider=next;apiKey=store.get("api-key-$next") } catch(e:Exception){error="Unable to switch secure provider settings"} }
-    fun changeBackend(next: String){if(backend!=next){invalidateAIConsent();if(taskKind==TaskKind.BACKEND_SEARCH)task?.cancel();backend=next}}
-    fun changeApiKey(next: String){if(apiKey!=next){invalidateAIConsent();apiKey=next}}
-    fun changeModel(next: String){if(model!=next){invalidateAIConsent();model=next}}
-    fun changeOllamaAddress(next: String){if(ollamaAddress!=next){invalidateAIConsent();ollamaAddress=next}}
-    fun changeOllamaPort(next: String){if(ollamaPort!=next){invalidateAIConsent();ollamaPort=next}}
+    fun selectProvider(next: String) { try { store.put("api-key-$provider",apiKey);if(provider!=next){cancelAIForSettingsChange();provider=next};apiKey=store.get("api-key-$next") } catch(e:Exception){error="Unable to switch secure provider settings"} }
+    fun changeBackend(next: String){if(backend!=next){cancelAIForSettingsChange();if(taskKind==TaskKind.BACKEND_SEARCH)task?.cancel();backend=next}}
+    fun changeApiKey(next: String){if(apiKey!=next){cancelAIForSettingsChange();apiKey=next}}
+    fun changeModel(next: String){if(model!=next){cancelAIForSettingsChange();model=next}}
+    fun changeOllamaAddress(next: String){if(ollamaAddress!=next){cancelAIForSettingsChange();ollamaAddress=next}}
+    fun changeOllamaPort(next: String){if(ollamaPort!=next){cancelAIForSettingsChange();ollamaPort=next}}
     fun browse(query: String, trait: String, semantic: Boolean, offset: Int = 0) = runScoped("Loading studies",TaskKind.BACKEND_SEARCH) {
         val params=Uri.Builder().appendQueryParameter("search",query).appendQueryParameter("searchMode",if(semantic)"similarity" else "exact").appendQueryParameter("trait",trait).appendQueryParameter("offset",offset.toString()).appendQueryParameter("limit","50").build().encodedQuery
         val response=api("/api/studies?$params")
@@ -407,15 +410,59 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun openTraitNotification(studyId: Int) {
         if(studyId<0)return
-        pendingNotificationStudyId=studyId
-        if(dataUnlocked)openPendingNotification()
+        pendingNotificationStudyIds.addLast(studyId)
+        processPendingNotifications()
     }
-    private fun openPendingNotification() {
-        val id=pendingNotificationStudyId ?: return
-        pendingNotificationStudyId=null
-        val result=resultFor(id)
-        if(result!=null)selectedStudy=result
-        else notice="That matched result is no longer available. Run all studies to refresh your matches."
+    private fun processPendingNotifications() {
+        if(notificationJob?.isActive==true)return
+        if(pendingNotificationStudyIds.isEmpty()&&pendingNotificationCommentaryStudyId==null)return
+        notificationJob=viewModelScope.launch {
+            try {
+                while(pendingNotificationStudyIds.isNotEmpty()||pendingNotificationCommentaryStudyId!=null){
+                    waitForCurrentTask()
+                    if(!dataUnlocked){
+                        if(!dataVault.exists&&!restorable){notice="Your saved data is not available on this device.";pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;return@launch}
+                        unlockSavedData()
+                        waitForCurrentTask()
+                        if(!dataUnlocked){pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;return@launch}
+                    }
+                    val commentaryId=pendingNotificationCommentaryStudyId
+                    if(commentaryId!=null){
+                        if(!shareResultsWithLLM)return@launch
+                        pendingNotificationCommentaryStudyId=null
+                        val result=resultFor(commentaryId)
+                        if(result==null){notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
+                        commentary(notificationStudy(result,commentaryId))
+                        waitForCurrentTask()
+                        continue
+                    }
+                    if(pendingNotificationStudyIds.isEmpty())return@launch
+                    val id=pendingNotificationStudyIds.removeFirst()
+                    val result=resultFor(id)
+                    if(result==null){notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
+                    val study=notificationStudy(result,id)
+                    selectedStudy=study;commentary="";commentaryStudyId=-1
+                    pendingNotificationCommentaryStudyId=id
+                    if(!shareResultsWithLLM)return@launch
+                }
+            } finally {
+                notificationJob=null
+                if(shareResultsWithLLM&&(pendingNotificationStudyIds.isNotEmpty()||pendingNotificationCommentaryStudyId!=null))processPendingNotifications()
+            }
+        }
+    }
+    private suspend fun waitForCurrentTask(){
+        while(busy||task?.isActive==true){
+            val current=task
+            if(current?.isActive==true)current.join() else delay(25)
+        }
+    }
+    private fun notificationStudy(result: JSONObject,id: Int)=JSONObject(result.toString()).apply {
+        put("id",id);put("disease_trait",optString("traitName"));put("study",optString("studyTitle"))
+        put("study_accession",optString("gwasId"));put("strongest_snp_risk_allele",optString("riskAllele"))
+        put("or_or_beta",optString("effectSize"));put("p_value",optString("pValue"));put("pvalue_mlog",optString("pValueMlog"))
+        put("mapped_gene",optString("mappedGene"));put("initial_sample_size",optString("sampleSize"))
+        put("replication_sample_size",optString("replicationSampleSize"));put("snps",optString("matchedSnp"))
     }
     /** Home dashboard payload from the store: per-category match counts and the highlight insight. */
     var dashboard by mutableStateOf<JSONObject?>(null)

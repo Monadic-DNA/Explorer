@@ -3,6 +3,7 @@ package com.monadicdna.explorer
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
@@ -19,7 +20,7 @@ class AIConsentTest {
     @get:Rule val activity=createAndroidComposeRule<MainActivity>()
     private val model get()=ViewModelProvider(activity.activity)[ExplorerModel::class.java]
 
-    @Test fun sameSettingsKeepConsentAndChangesRevokeIt() {
+    @Test fun settingsChangesKeepConsentUntilWithdrawn() {
         val m=model
         activity.runOnUiThread {
             val provider=m.provider;val modelName=m.model;val key=m.apiKey
@@ -34,10 +35,35 @@ class AIConsentTest {
                 {m.changeOllamaAddress(address+".local")}, {m.changeOllamaPort(port+"1")},
                 {m.changeBackend(backend+"/other")}, {m.changeHealthEnabled(!health)}
             )
-            changes.forEach{change->m.grantAISharing();change();assertFalse(m.shareResultsWithLLM)}
+            changes.forEach{change->m.grantAISharing();change();assertTrue(m.shareResultsWithLLM)}
             m.selectProvider(provider);m.changeModel(modelName);m.changeApiKey(key)
             m.changeOllamaAddress(address);m.changeOllamaPort(port);m.changeBackend(backend);m.changeHealthEnabled(health)
+            m.revokeAISharing();assertFalse(m.shareResultsWithLLM)
         }
+    }
+
+    @Test fun consentPersistsUntilExplicitlyWithdrawn() {
+        val m=model
+        activity.runOnUiThread {
+            m.revokeAISharing()
+            m.grantAISharing()
+            assertTrue(m.shareResultsWithLLM)
+            assertEquals("v1",DeviceStore(activity.activity).get("ai-sharing-consent"))
+            m.revokeAISharing()
+            assertFalse(m.shareResultsWithLLM)
+            assertEquals("",DeviceStore(activity.activity).get("ai-sharing-consent"))
+        }
+    }
+
+    @Test fun aiSettingsCanWithdrawPersistentConsent() {
+        val m=model
+        activity.runOnUiThread { m.revokeAISharing();m.grantAISharing() }
+        activity.onNodeWithText("More").performClick()
+        activity.onNodeWithText("AI settings").performClick()
+        activity.onNodeWithText("Withdraw consent").performScrollTo().performClick()
+        activity.waitForIdle()
+        assertFalse(m.shareResultsWithLLM)
+        activity.onNodeWithText("Review AI sharing").assertExists()
     }
 
     @Test fun revokeAndSettingsChangesCancelOnlyAITasks() {

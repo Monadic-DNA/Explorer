@@ -74,12 +74,13 @@ class MainActivity: FragmentActivity() {
         model.driveToken={model.pickingFile=true;try{requireNotNull(drive.get()){ "Open the app to sync." }.token()}finally{model.pickingFile=false}}
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars=true
         setContent { VaultTheme { ExplorerApp(model) } }
-        model.openTraitNotification(intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1))
+        if(savedInstanceState==null)consumeTraitNotification(intent) else intent.removeExtra(TraitNotifications.EXTRA_STUDY_ID)
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent);setIntent(intent)
-        model.openTraitNotification(intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1))
+        consumeTraitNotification(intent)
     }
+    private fun consumeTraitNotification(intent: Intent){val studyId=intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID,-1);intent.removeExtra(TraitNotifications.EXTRA_STUDY_ID);model.openTraitNotification(studyId)}
     override fun onStop() { super.onStop(); if(!isChangingConfigurations) model.backgroundLock() }
     override fun onResume() { super.onResume(); model.billing.restore() }
 }
@@ -260,9 +261,11 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
         val effectLabel=remember(study.toString()){if(Core.obj("effect",json("value" to study.optString("or_or_beta"),"ci" to study.optString("ci_text"))).optString("effectType")=="beta")"Reported Beta (per allele)" else "Reported OR (per allele)"}
         for((key,label) in listOf("study_accession" to "Accession","mapped_gene" to "Genes","snps" to "Variants","strongest_snp_risk_allele" to "Reported risk allele","or_or_beta" to effectLabel,"ci_text" to "Effect interval","p_value" to "P-value","initial_sample_size" to "Discovery sample","replication_sample_size" to "Replication sample","first_author" to "Author","journal" to "Journal","date" to "Publication date")){val value=study.optString(key);if(value.isNotBlank()&&value!="null")Text("$label: $value")}
         val hasDNA=model.dataUnlocked&&model.metadata.optInt("count")>0
-        Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA){Text("Match my DNA on device")}
-        if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall)
-        remember(model.resultsVersion,study.optInt("id")){model.resultFor(study.optInt("id"))}?.let{result->
+        val result=remember(model.resultsVersion,study.optInt("id")){model.resultFor(study.optInt("id"))}
+        if(result==null){
+            Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA){Text("Match my DNA on device")}
+            if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall)
+        } else {
             ResultCard(result)
             // AI commentary needs a stored result and consent to send matches to the provider.
             if(!model.shareResultsWithLLM)Consent(model)
@@ -346,7 +349,7 @@ private fun consentDestination(value: String, key: String): String {
     return (if(value.endsWith("/"))safe else safe.removeSuffix("/")).let{if(key.isEmpty())it else it.replace(key,"[hidden]")}
 }
 
-@Composable private fun Consent(model: ExplorerModel){
+@Composable private fun Consent(model: ExplorerModel,revokeLabel: String="Revoke"){
     val config=model.resolvedAIConfig()
     val provider=config.getString("displayName")
     val endpoint=consentDestination(config.getString("endpoint"),model.apiKey)
@@ -356,13 +359,14 @@ private fun consentDestination(value: String, key: String): String {
         var reviewing by remember{mutableStateOf(false)}
         Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
             Button(onClick={reviewing=true}){Text("Review AI sharing")}
-            Text("Review what is shared with $provider and the Explorer backend before continuing.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Review what is shared with $provider and the Explorer backend before continuing. Approval stays on across the app until you withdraw it in AI settings.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(reviewing)AlertDialog(
             onDismissRequest={reviewing=false},
             title={Text("Review AI sharing")},
             text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("To $provider ($endpoint, model $identifier), AI requests may include matched SNPs and results, questions and chat history, profile details, and attached text or images. Study retrieval also sends your question, text attachments, or generated terms to the Explorer backend at $backend. Health summaries are included only when enabled. Raw DNA imports are processed on-device; optional sync separately uploads encrypted vault records. Revoking stops further work where possible but cannot recall data already sent.")
+                Text("This approval applies across Explorer, including after AI settings change, until you withdraw it in AI settings.")
                 if(config.getString("provider")=="huggingface")Text("HuggingFace may route requests to third-party providers, including the provider specified by the model suffix.")
                 if(config.getString("provider")=="ollama")Text("The configured Ollama server operator may access requests; its connection may not be encrypted.")
             }},
@@ -371,7 +375,7 @@ private fun consentDestination(value: String, key: String): String {
         )
     } else Row(Modifier.fillMaxWidth().border(1.dp,MaterialTheme.colorScheme.outline,androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
         Text("Sharing matched results with $provider",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-        TextButton(onClick=model::revokeAISharing){Text("Revoke")}
+        TextButton(onClick=model::revokeAISharing){Text(revokeLabel)}
     }
 }
 /** The angles a Research answer looked at, collapsed by default as on the web. */
@@ -730,6 +734,9 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
     OutlinedTextField(value=model.apiKey,onValueChange=model::changeApiKey,label={Text("Your provider API key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
     if(model.provider=="ollama"){OutlinedTextField(value=model.ollamaAddress,onValueChange=model::changeOllamaAddress,label={Text("Ollama hostname")});OutlinedTextField(value=model.ollamaPort,onValueChange=model::changeOllamaPort,label={Text("Ollama port")});Text("Requests use the configured Ollama endpoint; remote server operators may access their contents, and the connection may not be encrypted.",style=MaterialTheme.typography.bodySmall)}
     if(model.provider=="nilai")Text("Leave the key blank to use one-use backend delegation. Prompts go directly from this device to nilAI; only your public key visits the backend for delegation. Study retrieval separately sends question text or generated terms to the configured backend.",style=MaterialTheme.typography.bodySmall)
+    Text("AI sharing",style=MaterialTheme.typography.titleMedium)
+    Text("Your approval applies across AI features and provider changes until you withdraw it here.",style=MaterialTheme.typography.bodySmall)
+    Consent(model,revokeLabel="Withdraw consent")
     Button(onClick={model.run("Saving settings"){model.settingsSaved()}},enabled=!model.busy){Text("Save securely")}
     // Debug builds only: lets developers test premium features without a Google Play purchase.
     if(BuildConfig.DEBUG){

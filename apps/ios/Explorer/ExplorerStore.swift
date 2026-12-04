@@ -3,12 +3,12 @@ import SwiftUI
 import UIKit
 
 @MainActor final class ExplorerStore: NSObject, ObservableObject {
-    @Published var backend=DeviceStore.get("backend").isEmpty ? "https://explorer.monadicdna.com" : DeviceStore.get("backend") {didSet{if oldValue != backend{invalidateAIConsent();backendTask?.cancel()}}}
-    @Published var provider=DeviceStore.get("provider").isEmpty ? "nilai" : DeviceStore.get("provider") {didSet{if oldValue != provider{invalidateAIConsent()}}}
-    @Published var model=DeviceStore.get("model").isEmpty ? "gemma-4-26B-A4B-it" : DeviceStore.get("model") {didSet{if oldValue != model{invalidateAIConsent()}}}
-    @Published var apiKey=DeviceStore.get("api-key-"+(DeviceStore.get("provider").isEmpty ? "nilai":DeviceStore.get("provider"))) {didSet{if oldValue != apiKey{invalidateAIConsent()}}}
-    @Published var ollamaAddress=DeviceStore.get("ollama-address").isEmpty ? "localhost" : DeviceStore.get("ollama-address") {didSet{if oldValue != ollamaAddress{invalidateAIConsent()}}}
-    @Published var ollamaPort=DeviceStore.get("ollama-port").isEmpty ? "11434" : DeviceStore.get("ollama-port") {didSet{if oldValue != ollamaPort{invalidateAIConsent()}}}
+    @Published var backend=DeviceStore.get("backend").isEmpty ? "https://explorer.monadicdna.com" : DeviceStore.get("backend") {didSet{if oldValue != backend{cancelAIForSettingsChange();backendTask?.cancel()}}}
+    @Published var provider=DeviceStore.get("provider").isEmpty ? "nilai" : DeviceStore.get("provider") {didSet{if oldValue != provider{cancelAIForSettingsChange()}}}
+    @Published var model=DeviceStore.get("model").isEmpty ? "gemma-4-26B-A4B-it" : DeviceStore.get("model") {didSet{if oldValue != model{cancelAIForSettingsChange()}}}
+    @Published var apiKey=DeviceStore.get("api-key-"+(DeviceStore.get("provider").isEmpty ? "nilai":DeviceStore.get("provider"))) {didSet{if oldValue != apiKey{cancelAIForSettingsChange()}}}
+    @Published var ollamaAddress=DeviceStore.get("ollama-address").isEmpty ? "localhost" : DeviceStore.get("ollama-address") {didSet{if oldValue != ollamaAddress{cancelAIForSettingsChange()}}}
+    @Published var ollamaPort=DeviceStore.get("ollama-port").isEmpty ? "11434" : DeviceStore.get("ollama-port") {didSet{if oldValue != ollamaPort{cancelAIForSettingsChange()}}}
     @Published var profile="" {didSet{customizationChanged()}}
     @Published var profileFields:[String:String]=[:] {didSet{customizationChanged()}}
     var profileSchema:[ProfileField] {
@@ -32,7 +32,7 @@ import UIKit
     /// On-device health metrics (Apple Health) enrich prompts with summaries, only with sharing consent.
     let health=HealthData()
     @Published private(set) var healthEnabled=DeviceStore.get("health-enabled")=="true"
-    func setHealthEnabled(_ on:Bool){if healthEnabled != on{invalidateAIConsent()};healthEnabled=on;try? DeviceStore.put("health-enabled",on ? "true" : "")}
+    func setHealthEnabled(_ on:Bool){if healthEnabled != on{cancelAIForSettingsChange()};healthEnabled=on;try? DeviceStore.put("health-enabled",on ? "true" : "")}
     /// The health prompt block for a topic, empty when disabled, unavailable, or without data.
     private func healthBlock(_ topic:String="") async -> String{
         guard healthEnabled,shareResultsWithLLM else{return ""}
@@ -54,6 +54,8 @@ import UIKit
     let traitNotifications=TraitNotifications.shared
     @Published private(set) var notificationsEnabled=TraitNotifications.shared.enabled
     private var pendingNotificationStudyId:Int?
+    private var pendingNotificationCommentaryStudyId:Int?
+    private var notificationTask:Task<Void,Never>?
     @Published var selectedStudy:Record?
     @Published var busy=false
     @Published var status=""
@@ -78,10 +80,10 @@ import UIKit
     /// Agreeing to the Terms of Service and Privacy Policy (which cover educational use) enables import. Persisted so it is asked once.
     @Published var acceptedDisclaimer=DeviceStore.get("terms-accepted")=="v2"
     func acceptTerms(){try? DeviceStore.put("terms-accepted","v2");acceptedDisclaimer=true}
-    @Published private(set) var shareResultsWithLLM=false
-    func grantAISharing(){shareResultsWithLLM=true}
-    func revokeAISharing(){shareResultsWithLLM=false;aiTask?.cancel()}
-    private func invalidateAIConsent(){revokeAISharing()}
+    @Published private(set) var shareResultsWithLLM=DeviceStore.get("ai-sharing-consent")=="v1"
+    func grantAISharing(){try? DeviceStore.put("ai-sharing-consent","v1");shareResultsWithLLM=true;processPendingNotifications()}
+    func revokeAISharing(){try? DeviceStore.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;notificationTask?.cancel();aiTask?.cancel()}
+    private func cancelAIForSettingsChange(){aiTask?.cancel()}
     private var task:Task<Void,Never>?
     private var aiTask:Task<Void,Never>?
     private var backendTask:Task<Void,Never>?
@@ -184,7 +186,6 @@ import UIKit
         try refreshResults()
         try await refreshTraitNotifications()
         dataUnlocked=true;vaultExists=true;restorable=false;storageMessage="Saved on this device";protection=await dataVault.protection
-        openPendingNotification()
         try setUpSync()
         // Credit any App Store passes that arrived while locked.
         await billing.current()
@@ -196,6 +197,8 @@ import UIKit
     }
     func lockData(){
         backgroundedAt=nil
+        pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil
+        notificationTask?.cancel();notificationTask=nil
         guard !locking else{return};locking=true
         let running=task;let pendingSync=syncTask;let pendingSave=customizationTask
         lockTask=Task {
@@ -386,14 +389,48 @@ import UIKit
     }
     func openTraitNotification(_ studyId:Int){
         guard studyId>=0 else{return}
-        pendingNotificationStudyId=studyId
-        if dataUnlocked{openPendingNotification()}
+        pendingNotificationStudyId=studyId;pendingNotificationCommentaryStudyId=nil
+        processPendingNotifications()
     }
-    private func openPendingNotification(){
-        guard let id=pendingNotificationStudyId else{return}
-        pendingNotificationStudyId=nil
-        if let result=resultFor(id){selectedStudy=result}
-        else{notice="That matched result is no longer available. Run all studies to refresh your matches."}
+    private func processPendingNotifications(){
+        if let notificationTask,!notificationTask.isCancelled{return}
+        guard pendingNotificationStudyId != nil || pendingNotificationCommentaryStudyId != nil else{return}
+        notificationTask=Task {
+            defer{notificationTask=nil;if !busy && shareResultsWithLLM{processPendingNotifications()}}
+            while pendingNotificationStudyId != nil || pendingNotificationCommentaryStudyId != nil {
+                await waitForCurrentTask()
+                if !dataUnlocked {
+                    let canRestore=restorable || (try? syncKeys.get()) != nil
+                    let exists=vaultExists || (try? await dataVault.exists) == true
+                    guard exists || canRestore else{notice="Your saved data is not available on this device.";pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;return}
+                    if !vaultExists && canRestore{restorable=true}
+                    unlockSavedData();await waitForCurrentTask()
+                    guard dataUnlocked else{pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;return}
+                }
+                if let id=pendingNotificationStudyId {
+                    pendingNotificationStudyId=nil
+                    guard let result=resultFor(id) else{notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
+                    pendingNotificationCommentaryStudyId=id;selectedStudy=notificationStudy(result,id:id)
+                    commentary="";commentaryStudyId=0
+                }
+                guard shareResultsWithLLM else{return}
+                if let id=pendingNotificationCommentaryStudyId {
+                    pendingNotificationCommentaryStudyId=nil
+                    guard let result=resultFor(id) else{notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
+                    selectedStudy=notificationStudy(result,id:id)
+                    commentary(notificationStudy(result,id:id));await waitForCurrentTask()
+                }
+            }
+        }
+    }
+    private func waitForCurrentTask() async{
+        while busy {if let task{await task.value}else{await Task.yield()}}
+    }
+    private func notificationStudy(_ result:Record,id:Int)->Record{
+        var raw=result.raw
+        raw["id"]=id;raw["disease_trait"]=result.text("traitName");raw["study"]=result.text("studyTitle")
+        for (key,value) in [("study_accession","gwasId"),("strongest_snp_risk_allele","riskAllele"),("or_or_beta","effectSize"),("p_value","pValue"),("pvalue_mlog","pValueMlog"),("mapped_gene","mappedGene"),("initial_sample_size","sampleSize"),("replication_sample_size","replicationSampleSize"),("snps","matchedSnp")] {raw[key]=result.text(value)}
+        return Record(raw:raw)
     }
     /// Home dashboard payload from the store: per-category match counts and the highlight insight.
     func preview() async throws -> [String:Any] {

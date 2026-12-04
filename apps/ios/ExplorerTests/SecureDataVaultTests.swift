@@ -44,27 +44,20 @@ final class SecureDataVaultTests:XCTestCase {
         while store.locking{await Task.yield()}
     }
 
-    @MainActor func testAIConsentResetsWhenProviderModelOrOllamaDestinationChanges() {
+    @MainActor func testAIConsentPersistsAcrossProviderModelAndDestinationChangesUntilWithdrawn() {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}
         let store=makeStore(at:root)
         let original=(store.provider,store.model,store.ollamaAddress,store.ollamaPort)
-        defer{store.selectProvider(original.0);store.model=original.1;store.ollamaAddress=original.2;store.ollamaPort=original.3}
-        store.selectProvider("huggingface")
+        defer{store.revokeAISharing();store.selectProvider(original.0);store.model=original.1;store.ollamaAddress=original.2;store.ollamaPort=original.3}
+        store.revokeAISharing()
         store.grantAISharing()
-        store.selectProvider("huggingface")
+        XCTAssertEqual(DeviceStore.get("ai-sharing-consent"),"v1")
+        store.selectProvider("ollama");store.ollamaAddress+=".local";store.ollamaPort="11435";store.model+="-changed"
         XCTAssertTrue(store.shareResultsWithLLM)
-        store.selectProvider("ollama")
+        store.revokeAISharing()
         XCTAssertFalse(store.shareResultsWithLLM)
-        store.grantAISharing()
-        store.ollamaAddress+=".local"
-        XCTAssertFalse(store.shareResultsWithLLM)
-        store.grantAISharing()
-        store.ollamaPort="11435"
-        XCTAssertFalse(store.shareResultsWithLLM)
-        store.grantAISharing()
-        store.model+="-changed"
-        XCTAssertFalse(store.shareResultsWithLLM)
+        XCTAssertEqual(DeviceStore.get("ai-sharing-consent"),"")
     }
 
     @MainActor func testRevokingAIConsentCancelsCurrentWork() async {
@@ -187,5 +180,29 @@ final class SecureDataVaultTests:XCTestCase {
         do{_=try await SecureDataVault(protector:TestVaultProtector(),directory:root).unlock();XCTFail("Another device key opened the store")}catch{}
         try await restarted.delete()
         let deleted=await restarted.exists;XCTAssertFalse(deleted)
+    }
+
+    @MainActor func testNotificationTapUnlocksAndShowsMatchedTraitBeforeAIConsent() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        UserDefaults.standard.set(false,forKey:"trait-notifications-enabled")
+        let store=makeStore(at:root);store.revokeAISharing()
+        try await store.unlockData()
+        let handle=try XCTUnwrap(store.storeHandle)
+        _=try Core.importToStore(handle,Data("# 23andMe\nrs1 1 100 AG\n".utf8),"public-test.txt")
+        store.analyze(Record(raw:["id":123,"study_accession":"GCST1","disease_trait":"Test trait","study":"Test study","snps":"rs1 rs2","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"]))
+        while store.busy{await Task.yield()}
+        XCTAssertNotNil(store.resultFor(123))
+        store.lockData();await waitForLock(store)
+        XCTAssertFalse(store.dataUnlocked)
+        store.openTraitNotification(123)
+        let deadline=Date().addingTimeInterval(10)
+        while (store.busy || store.selectedStudy == nil) && Date()<deadline{await Task.yield()}
+        XCTAssertTrue(store.dataUnlocked)
+        XCTAssertNil(store.error)
+        XCTAssertEqual(store.selectedStudy?.text("disease_trait"),"Test trait")
+        XCTAssertEqual(store.selectedStudy?.id,123)
+        XCTAssertFalse(store.shareResultsWithLLM)
+        store.lockData();await waitForLock(store)
     }
 }

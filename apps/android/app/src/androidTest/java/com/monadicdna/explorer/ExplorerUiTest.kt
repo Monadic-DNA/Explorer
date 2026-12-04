@@ -36,6 +36,8 @@ class ExplorerUiTest {
         activity.onNodeWithText("saved study matches",substring=true).assertIsDisplayed()
     }
     @Test fun reportsExplainScopeAccessAndLimitations() {
+        val model=ViewModelProvider(activity.activity)[ExplorerModel::class.java]
+        activity.activity.runOnUiThread { model.revokeAISharing() }
         activity.onNodeWithText("Reports").performClick()
         activity.onNodeWithText("Reports summarize your matches",substring=true).assertIsDisplayed()
         activity.onNodeWithText("Timing, passes and providers").performClick()
@@ -45,7 +47,7 @@ class ExplorerUiTest {
         activity.onNodeWithText("Review AI sharing").performScrollTo().performClick()
         activity.onNodeWithText("AI requests may include",substring=true).assertIsDisplayed()
     }
-    @Test fun providerAndOllamaChangesRevokeConsentAndCancelWork() {
+    @Test fun providerAndOllamaChangesKeepConsentAndCancelWork() {
         val model=ViewModelProvider(activity.activity)[ExplorerModel::class.java]
         val original=Triple(model.provider,model.model,model.ollamaAddress to model.ollamaPort)
         activity.activity.runOnUiThread {
@@ -57,13 +59,13 @@ class ExplorerUiTest {
         assertTrue(model.shareResultsWithLLM)
         activity.activity.runOnUiThread { model.selectProvider("ollama") }
         activity.waitForIdle()
-        assertFalse(model.shareResultsWithLLM)
+        assertTrue(model.shareResultsWithLLM)
         activity.activity.runOnUiThread {
             model.grantAISharing()
             model.changeOllamaAddress(model.ollamaAddress+".local")
         }
         activity.waitForIdle()
-        assertFalse(model.shareResultsWithLLM)
+        assertTrue(model.shareResultsWithLLM)
         activity.activity.runOnUiThread {
             model.grantAISharing()
             model.runScoped("Cancellation test",ExplorerModel.TaskKind.AI){awaitCancellation()}
@@ -77,6 +79,7 @@ class ExplorerUiTest {
             model.changeModel(original.second)
             model.changeOllamaAddress(original.third.first)
             model.changeOllamaPort(original.third.second)
+            model.revokeAISharing()
         }
     }
     @Test fun youScreenCanScrollToDataActions() {

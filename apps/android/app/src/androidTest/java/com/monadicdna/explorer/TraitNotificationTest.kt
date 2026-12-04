@@ -45,14 +45,10 @@ class TraitNotificationTest {
         assertTrue("Delivered titles: ${manager.activeNotifications.map{it.notification.extras.getString(Notification.EXTRA_TITLE)}}", delivered != null)
         val open = delivered!!.notification.contentIntent
         assertTrue(open != null)
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-        open.send()
-        val activity = instrumentation.waitForMonitorWithTimeout(monitor, 5000) as? MainActivity
-        instrumentation.removeMonitor(monitor)
-        assertTrue(activity != null)
-        assertEquals(219640, activity!!.intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1))
-        activity.finish()
+        val expected=android.app.PendingIntent.getActivity(context,219640,Intent(context,MainActivity::class.java).apply {
+            flags=Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        },android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE)
+        assertEquals(expected,open)
     }
 
     @Test fun optOutCancelsDeliveredInsights() {
