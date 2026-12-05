@@ -442,49 +442,71 @@ struct BrowseView:View{
     }.vaultScreen().navigationTitle("Browse research")}
 }
 
+private func uncertainEffectType(_record:Record)->Bool{
+    if record.text("effectType").lowercased()=="beta"{return false}
+    let interval=record.text("confidenceInterval").isEmpty ? record.text("ci_text") : record.text("confidenceInterval")
+    return ["","na","n/a","nr","null","none","not reported","not available","-"].contains(interval.trimmingCharacters(in:.whitespacesAndNewlines).lowercased())
+}
+private func reportedEffectLabel(_record:Record)->String{
+    let kind=record.text("effectType").lowercased()
+    if kind=="beta" || (kind.isEmpty && ((try? Core.object("effect",["value":record.text("or_or_beta"),"ci":record.text("ci_text")]))?["effectType"] as? String)=="beta"){return "Reported Beta (per allele)"}
+    if uncertainEffectType(record){return "Reported effect (type unknown)"}
+    return "Reported OR (per allele)"
+}
+
 struct StudyView:View{
     @EnvironmentObject var store:ExplorerStore
     let record:Record
+    @State private var researchOpen=false
     private var hasDNA:Bool{store.dataUnlocked && store.variantCount>0}
-    private var effectLabel:String{((try? Core.object("effect",["value":record.text("or_or_beta"),"ci":record.text("ci_text")]))?["effectType"] as? String)=="beta" ? "Reported Beta (per allele)" : "Reported OR (per allele)"}
+    private var hasCommentary:Bool{store.commentaryStudyId==record.id && !store.commentary.isEmpty}
+    private var effectLabel:String{reportedEffectLabel(record)}
     var body:some View{List{
-        Section{
-            Text(record.text("disease_trait")).font(VaultStyle.heading(24));Text(record.text("study"))
-            if let result=store.resultFor(record.id){
-                Section("Your match"){ResultView(record:result)}
-                // AI commentary needs a stored result and consent to send matches to the provider.
-                Section("AI commentary"){
-                    if !store.shareResultsWithLLM{ProviderConsent()}
-                    Button("Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
-                    if store.busy{Text(store.status).font(.footnote)}
-                    if store.commentaryStudyId==record.id && !store.commentary.isEmpty{Text(.init(store.commentary)).textSelection(.enabled)}
-                }
-            } else {
+        Section{Text(record.text("disease_trait")).font(VaultStyle.heading(28))}
+        if let result=store.resultFor(record.id){
+            Section("Your match"){ResultView(record:result,showTrait:false)}
+            Section("AI explanation"){
+                if !store.shareResultsWithLLM{ProviderConsent()}
+                Button(hasCommentary ? "Refresh AI explanation" : "Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
+                if store.busy{Text(store.status).font(.footnote).foregroundStyle(.secondary)}
+                if hasCommentary{Text(.init(store.commentary)).textSelection(.enabled)}
+            }
+        }else{
+            Section{
+                Text("Compare this research finding with your DNA on this device.")
                 Button("Match my DNA on device"){store.analyze(record)}.disabled(store.busy || !hasDNA)
                 if !hasDNA{Text(store.dataUnlocked ? "Add your DNA file on Home to match this study." : "Unlock your saved data to match this study.").font(.footnote).foregroundStyle(.secondary)}
-            }
-        Section{
-            Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match card shows your genotype-adjusted value; the study values below are the published per-allele estimates.").font(.footnote).foregroundStyle(.secondary)
-        }
-        Section("Research details"){
-            ForEach([("study_accession","Accession"),("mapped_gene","Genes"),("snps","Variants"),("strongest_snp_risk_allele","Risk allele"),("or_or_beta",effectLabel),("ci_text","Effect interval"),("p_value","P-value"),("initial_sample_size","Discovery sample"),("replication_sample_size","Replication sample"),("first_author","Author"),("journal","Journal"),("date","Publication date")],id:\.0){key,label in
-                if !record.text(key).isEmpty{LabeledContent(label,value:record.text(key))}
+                Text("An association does not establish causation or predict an individual's health outcome.").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        if let pmid=Int(record.text("pubmedid")),let url=URL(string:"https://pubmed.ncbi.nlm.nih.gov/\(pmid)/"){Link("Read original publication",destination:url)}
-        Text("Educational interpretation, not diagnosis. Study ancestry, cohort size, replication and environment affect interpretation.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))
+        Section{DisclosureGroup(isExpanded:$researchOpen){
+            Text("Published study").font(.caption).foregroundStyle(.secondary)
+            Text(record.text("study"))
+            Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match is genotype-adjusted; the published values below are per-allele estimates.").font(.footnote).foregroundStyle(.secondary)
+            ForEach([("study_accession","Accession"),("mapped_gene","Genes"),("snps","Variants"),("strongest_snp_risk_allele","Reported risk allele"),("or_or_beta",effectLabel),("ci_text","Effect interval"),("p_value","P-value"),("initial_sample_size","Discovery sample"),("replication_sample_size","Replication sample"),("first_author","Author"),("journal","Journal"),("date","Publication date")],id:\.0){key,label in
+                let value=record.text(key)
+                if !value.isEmpty && value != "null"{VStack(alignment:.leading,spacing:4){Text(label).font(.caption).foregroundStyle(.secondary);Text(value)}}
+            }
+        }label:{
+            VStack(alignment:.leading,spacing:4){Text("Research details");Text("Publication, variants, and study statistics").font(.caption).foregroundStyle(.secondary)}
+        }}
+        if let pmid=Int(record.text("pubmedid")),let url=URL(string:"https://pubmed.ncbi.nlm.nih.gov/\(pmid)/"){Section{Link("Read original publication",destination:url)}}
     }.vaultScreen().navigationTitle("Study")}
 }
 
 struct ResultView:View{
     let record:Record
+    var showTrait=true
     var palette: (background: Color, foreground: Color) { VaultStyle.cardPalette((try? Core.object("preview_category",record.raw)["id"] as? String) ?? "other") }
     var evidence:String{(try? Core.object("evidence",record.raw)["label"] as? String) ?? "Research finding"}
     var body:some View {
         VStack(alignment: .leading, spacing: 10) {
             Image("vault_star").resizable().scaledToFit().frame(width:28,height:28).accessibilityHidden(true).colorMultiply(palette.foreground)
-            Text(record.text("traitName")).font(VaultStyle.cardTitle).fixedSize(horizontal:false, vertical:true)
-            Text("\(record.text("matchedSnp")): \(record.text("userGenotype")) • \(record.text("effectType")=="beta" ? "Your Beta" : "Your OR") \(effectNumber(record.number("riskScore")))").monospacedDigit()
+            if showTrait{Text(record.text("traitName")).font(VaultStyle.cardTitle).fixedSize(horizontal:false, vertical:true)}
+            Text("Variant and genotype").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.caption)).opacity(0.8)
+            Text("\(record.text("matchedSnp")): \(record.text("userGenotype"))").font(.system(.body,design:.monospaced))
+            Text("\(uncertainEffectType(record) ? "Association score" : record.text("effectType")=="beta" ? "Your Beta" : "Your OR") \(effectNumber(record.number("riskScore")))").font(.title3).monospacedDigit()
+            if uncertainEffectType(record){Text("Effect type unavailable in the catalog metadata.").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))}
             Label(record.text("riskLevel").capitalized,systemImage:record.text("riskLevel")=="increased" ? "arrow.up" : record.text("riskLevel")=="decreased" ? "arrow.down" : "circle").font(VaultStyle.body().bold())
             Text(evidence).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))
             Text("Association, not a diagnosis.").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption)).opacity(0.75)

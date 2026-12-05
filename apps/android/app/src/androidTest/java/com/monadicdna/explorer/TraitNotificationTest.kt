@@ -81,6 +81,28 @@ class TraitNotificationTest {
         assertTrue(!notifications.enabled)
     }
 
+    @Test fun repeatedTestNotificationsAdvanceToDifferentTraits() {
+        val notifications=TraitNotifications(context)
+        notifications.clear()
+        notifications.replaceQueue(org.json.JSONArray().put(json("studyId" to 101,"traitName" to "Eye color")).put(json("studyId" to 202,"traitName" to "Hair color")))
+        val titles=mutableListOf<String>()
+        repeat(2){
+            assertTrue(notifications.scheduleTest())
+            val pending=android.app.PendingIntent.getBroadcast(context,TraitNotifications.TEST_REQUEST_CODE,Intent(context,TraitNotificationReceiver::class.java),android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE)
+            assertTrue(pending!=null);pending!!.send()
+            var title:String?=null
+            repeat(20){
+                title=manager.activeNotifications.firstOrNull{it.id==TraitNotifications.TEST_REQUEST_CODE}?.notification?.extras?.getString(Notification.EXTRA_TITLE)
+                if(title!=null&&title!=titles.lastOrNull())return@repeat
+                Thread.sleep(100)
+            }
+            titles.add(title.orEmpty())
+        }
+        assertTrue("Delivered titles: $titles",titles.size==2&&titles.all{it.isNotBlank()})
+        assertEquals(setOf("Eye color","Hair color"),titles.toSet())
+        notifications.clear()
+    }
+
     @Test fun staleAlarmIdsAreClearedWhenTheirPendingIntentsAreMissing() {
         val prefs=context.getSharedPreferences("trait-notifications",android.content.Context.MODE_PRIVATE)
         prefs.edit().putString("alarmIds","198765,198766").commit()

@@ -32,6 +32,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
     private let queueKey = "trait-notification-queue"
     private let identifiersKey = "trait-notification-identifiers"
 
+    private let testPositionKey = "trait-test-next-position"
     private init() {}
 
     var enabled: Bool { defaults.object(forKey: enabledKey) == nil ? true : defaults.bool(forKey: enabledKey) }
@@ -80,8 +81,12 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
     }
 
     func scheduleTest() async -> Bool {
-        guard enabled, let queue=loadQueue(), let candidate=queue.first,
-              let studyId=candidate["studyId"] as? Int, let trait=candidate["traitName"] as? String else{return false}
+        guard enabled, let queue=loadQueue(), !queue.isEmpty else{return false}
+        let calendar=Calendar.current
+        let tomorrow=calendar.date(byAdding:.day,value:1,to:Date()) ?? Date()
+        let firstPosition=calendar.ordinality(of:.day,in:.era,for:tomorrow) ?? 0
+        let position=(defaults.object(forKey:testPositionKey) == nil ? firstPosition : defaults.integer(forKey:testPositionKey)) % queue.count
+        guard let studyId=queue[position]["studyId"] as? Int, let trait=queue[position]["traitName"] as? String else{return false}
         var settings=await center.notificationSettings()
         if settings.authorizationStatus == .notDetermined {
             _=try? await center.requestAuthorization(options:[.alert,.sound])
@@ -93,6 +98,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         let identifier="trait-test";center.removePendingNotificationRequests(withIdentifiers:[identifier]);center.removeDeliveredNotifications(withIdentifiers:[identifier])
         do{
             try await center.add(UNNotificationRequest(identifier:identifier,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:15,repeats:false)))
+            defaults.set((position+1) % queue.count,forKey:testPositionKey)
             return true
         }catch{return false}
     }
@@ -101,6 +107,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         center.removePendingNotificationRequests(withIdentifiers:["trait-test"]);center.removeDeliveredNotifications(withIdentifiers:["trait-test"])
         await removeScheduled(removeDelivered:true)
         defaults.removeObject(forKey: queueKey)
+        defaults.removeObject(forKey: testPositionKey)
         defaults.removeObject(forKey: ExplorerAppDelegate.pendingStudyIdKey)
     }
 

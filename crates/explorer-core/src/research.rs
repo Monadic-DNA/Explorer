@@ -162,45 +162,38 @@ pub fn commentary_prompt(v: &Value) -> Value {
         text(current, "mappedGene"),
     );
     let customization = context(v);
-    json!({"maxTokens":1800,"temperature":0.7,"reasoningEffort":"low","messages":[
-        {"role":"system","content":"You are a knowledgeable genetic counselor who explains GWAS results clearly and responsibly, always emphasizing appropriate disclaimers and limitations."},
-        {"role":"user","content":format!("You are a genetic counselor providing educational commentary on GWAS (Genome-Wide Association Study) results.
-
-IMPORTANT DISCLAIMERS TO INCLUDE:
-1. This is for educational purposes only
-2. This is NOT medical advice and should not be used for medical decisions
-3. GWAS results show statistical associations, not deterministic outcomes
-4. Genetic risk is just one factor among many (lifestyle, environment, other genes)
-5. Always consult healthcare professionals for medical interpretation
+    let type_uncertain = text(current,"effectType").eq_ignore_ascii_case("OR") && ["","na","nr","null","none","not reported","not available"].contains(&text(current,"confidenceInterval").trim().to_lowercase().as_str());
+    let effect_type = if type_uncertain { "unresolved: the stored row uses the catalog's OR fallback, but the confidence interval or source unit is unavailable. Do not present beta or OR as confirmed; mention this metadata limitation and follow the source only if it explicitly identifies the effect type." } else { text(current,"effectType") };
+    json!({"maxTokens":1200,"temperature":0.3,"reasoningEffort":"low","messages":[
+        {"role":"system","content":"You explain genetic associations in plain language. Lead with the user's actual result, interpret the specific trait accurately, and state material limitations briefly."},
+        {"role":"user","content":format!("You are providing educational commentary on a single GWAS (Genome-Wide Association Study) result.
 
 {quality}
 
-USER BACKGROUND (CONFIDENTIAL - USE TO PERSONALIZE INTERPRETATION; be specific about ancestry-related limitations if the study population does not match the user's background):
+USER BACKGROUND (CONFIDENTIAL - USE ONLY WHERE RELEVANT TO THIS TRAIT):
 {customization}
 
 CURRENT RESULT TO ANALYZE:
 Trait: {}
 Study: {}
 Your genotype: {}
-Risk allele: {}
-Effect size: {}
-Risk score: {} ({})
+Reported risk allele: {}
+Reported effect size: {}
+Effect type: {}
+Genotype-adjusted result: {} ({})
 Matched SNP: {}
 
 OTHER SAVED RESULTS MOST RELATED TO THIS TRAIT, FOR CONTEXT:
 {}
 
-Please provide:
-1. A brief, plain-language summary of what this research study found
-2. A clear explanation of what this result means for the user specifically
-3. Context about the trait that anyone can understand
-4. Interpretation of the risk level in practical terms
-5. How this relates to their other results, if applicable
-6. Appropriate disclaimers and next steps
+Respond in three short sections:
+1. Your result: start with the user's genotype and the measured association. Use the supplied effect type exactly. Never call an odds ratio a beta, imply an absolute protein concentration from an odds ratio, or silently replace the catalog's type with your own assumption. Distinguish per-allele effects from the genotype-adjusted score, without treating that score as a direct measurement of the user's own protein or phenotype.
+2. Health and everyday implications: explain the trait's biological role and what this finding could mean for the user's health, diet, exercise, or lifestyle. For visible phenotypes such as eye color, address that phenotype directly and distinguish an exact color from an association with a directional scale; never guess a categorical phenotype. For a plasma protein measurement, distinguish the circulating protein measured by the study from the protein's role inside cells, mitochondrial function, symptoms, and clinical diagnoses. A changed genetic association with a blood-protein level cannot by itself establish a change in cellular energy, fitness, or disease risk. Offer behavior guidance only when supported by the supplied evidence. If it supports no specific diet, supplement, exercise, or other lifestyle change, say that explicitly and briefly explain why. Explain which additional evidence would be needed for clinical relevance. Include related saved results only when they genuinely strengthen this interpretation.
+3. Study context and limitations: briefly give the relevant study size, replication, significance, and ancestry limitations. Preserve missing fields as unknown rather than filling them in from unrelated knowledge.
 
-Keep your response concise (400-600 words), educational, and reassuring where appropriate. Use clear, accessible language suitable for someone with no scientific background. Avoid jargon, and when technical terms are necessary, explain them simply.",
+Use plain Markdown and ordinary symbols such as β, never LaTeX or $-delimited math. Keep the answer concise, about 250-450 words. Avoid generic surveys of genetics, unrelated medical conditions, and irrelevant health or lifestyle advice. Use one short, trait-appropriate educational association caveat instead of a list of generic medical disclaimers. Never present a genetic association as a measured or guaranteed personal phenotype.",
             text(current, "traitName"), text(current, "studyTitle"), text(current, "userGenotype"), text(current, "riskAllele"),
-            text(current, "effectSize"), risk(current["riskScore"].as_f64().unwrap_or(1.0), level_of(current), beta), level_of(current), text(current, "matchedSnp"),
+            text(current, "effectSize"), effect_type, risk(current["riskScore"].as_f64().unwrap_or(1.0), level_of(current), beta), level_of(current), text(current, "matchedSnp"),
             format_results(array(&v["results"])))}
     ]})
 }
@@ -224,6 +217,44 @@ pub fn chat_prompt(v: &Value) -> Value {
         messages.push(json!({"role":"system","content":fill(text(t, "followup"), &[("llmDescription", description)])}));
         for m in history.iter().filter(|m| text(m, "role") != "system") { messages.push(json!({"role":text(m, "role"),"content":text(m, "content")})); }
     }
-    messages.push(json!({"role":"user","content":text(v, "query")}));
+    messages.push(json!({"role":"user","content":text(v,"query")}));
     json!({"maxTokens":5000,"temperature":0.7,"reasoningEffort":"medium","messages":messages})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::commentary_prompt;
+    use serde_json::json;
+
+    #[test]
+    fn commentary_leads_with_the_result_and_bounds_categorical_phenotypes() {
+        let input=json!({
+            "result":{
+                "traitName":"Eye color","studyTitle":"Eye color GWAS","userGenotype":"AA",
+                "riskAllele":"A","effectType":"beta","effectSize":"-0.4","riskScore":-0.8,
+                "riskLevel":"decreased","matchedSnp":"rs-test","sampleSize":"195000 European",
+                "replicationSampleSize":"","pValue":"1e-100","mappedGene":"HERC2"
+            },
+            "results":[],"customization":"","accessions":[]
+        });
+        let prompt=commentary_prompt(&input);
+        let instruction=prompt["messages"][1]["content"].as_str().unwrap();
+        assert_eq!(prompt["temperature"],0.3);
+        assert!(instruction.contains("start with the user's genotype"));
+        assert!(instruction.contains("visible phenotypes such as eye color"));
+        assert!(instruction.contains("health, diet, exercise, or lifestyle"));
+        assert!(instruction.contains("plasma protein measurement"));
+        assert!(instruction.contains("cellular energy, fitness, or disease risk"));
+        assert!(instruction.contains("no specific diet, supplement, exercise, or other lifestyle change"));
+        assert!(instruction.contains("Genotype-adjusted result"));
+        assert!(instruction.contains("Never call an odds ratio a beta"));
+        assert!(!instruction.contains("IMPORTANT DISCLAIMERS"));
+        assert!(instruction.contains("about 250-450 words"));
+        assert!(instruction.contains("plain Markdown"));
+        let mut ambiguous=input;
+        ambiguous["result"]["effectType"]="OR".into();
+        ambiguous["result"]["confidenceInterval"]="".into();
+        let uncertain=commentary_prompt(&ambiguous);
+        assert!(uncertain["messages"][1]["content"].as_str().unwrap().contains("unresolved: the stored row uses the catalog's OR fallback"));
+    }
 }

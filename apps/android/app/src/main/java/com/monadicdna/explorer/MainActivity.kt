@@ -175,7 +175,7 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
             }
         }
     }
-    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""}){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!)}}
+    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!)}}
     if(model.reportSheetOpen&&model.report.isNotEmpty())ReportSheet(model,{selectTab("Chat")}){title,html->savePdf(title,html)}
 }
 
@@ -215,6 +215,18 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
 
 private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java.math.BigDecimal(value).round(java.math.MathContext(3)).stripTrailingZeros().toPlainString()
 
+private fun uncertainEffectType(record:JSONObject):Boolean{
+    if(record.optString("effectType").equals("beta",ignoreCase=true))return false
+    val ci=record.optString("confidenceInterval").ifBlank{record.optString("ci_text")}.trim().lowercase()
+    return ci in listOf("","na","n/a","nr","null","none","not reported","not available","-")
+}
+private fun reportedEffectLabel(record:JSONObject):String{
+    if(record.optString("effectType").equals("beta",ignoreCase=true))return "Reported Beta (per allele)"
+    if(record.optString("effectType").isBlank() &&Core.obj("effect",json("value" to record.optString("or_or_beta"),"ci" to record.optString("ci_text"))).optString("effectType")=="beta")return "Reported Beta (per allele)"
+    if(uncertainEffectType(record))return "Reported effect (type unknown)"
+    return "Reported OR (per allele)"
+}
+
 @Composable private fun ScreenColumn(content: @Composable ColumnScope.()->Unit){
     // Tablets get the same layouts at a readable 680dp content width, centered on the canvas.
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
@@ -251,44 +263,82 @@ private fun effectNumber(value: Double): String = if(value.isNaN()) "" else java
     }
 }
 
-@Composable private fun StudyScreen(model: ExplorerModel,study: JSONObject){
+@Composable internal fun StudyScreen(model: ExplorerModel,study: JSONObject){
     val context=LocalContext.current
+    val studyId=study.optInt("id")
+    val result=remember(model.resultsVersion,studyId){model.resultFor(studyId)}
+    val hasDNA=model.dataUnlocked&&model.metadata.optInt("count")>0
+    val hasCommentary=model.commentaryStudyId==studyId&&model.commentary.isNotEmpty()
+    var researchOpen by remember(studyId){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
-        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Text(study.optString("disease_trait"),style=MaterialTheme.typography.headlineMedium);Text(study.optString("study"))
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={model.selectedStudy=null;model.commentary=""}){Text("Close")}}
-        Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match card shows your genotype-adjusted value; the study values below are the published per-allele estimates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        val effectLabel=remember(study.toString()){if(Core.obj("effect",json("value" to study.optString("or_or_beta"),"ci" to study.optString("ci_text"))).optString("effectType")=="beta")"Reported Beta (per allele)" else "Reported OR (per allele)"}
-        for((key,label) in listOf("study_accession" to "Accession","mapped_gene" to "Genes","snps" to "Variants","strongest_snp_risk_allele" to "Reported risk allele","or_or_beta" to effectLabel,"ci_text" to "Effect interval","p_value" to "P-value","initial_sample_size" to "Discovery sample","replication_sample_size" to "Replication sample","first_author" to "Author","journal" to "Journal","date" to "Publication date")){val value=study.optString(key);if(value.isNotBlank()&&value!="null")Text("$label: $value")}
-        val hasDNA=model.dataUnlocked&&model.metadata.optInt("count")>0
-        val result=remember(model.resultsVersion,study.optInt("id")){model.resultFor(study.optInt("id"))}
-        if(result==null){
-            Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA){Text("Match my DNA on device")}
-            if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall)
-        } else {
-            ResultCard(result)
-            // AI commentary needs a stored result and consent to send matches to the provider.
-            if(!model.shareResultsWithLLM)Consent(model)
-            Button(onClick={model.commentary(study)},enabled=!model.busy&&model.shareResultsWithLLM){Text("Explain with AI")}
-            // The global busy bar sits behind this sheet, so progress is repeated here.
-            if(model.busy)Text(model.status,style=MaterialTheme.typography.bodySmall)
-            if(model.commentaryStudyId==study.optInt("id")&&model.commentary.isNotEmpty()){
-                Text("AI commentary",style=MaterialTheme.typography.titleMedium)
-                MarkdownText(model.commentary)
+        Column(Modifier.widthIn(max=680.dp).fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top){
+                Text(study.optString("disease_trait").ifBlank{"Research insight"},fontFamily=Garamond,fontWeight=FontWeight.Medium,fontSize=28.sp,lineHeight=32.sp,modifier=Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick={model.selectedStudy=null;model.commentary=""}){Text("Close")}
             }
-        }
-        val pmid=study.optString("pubmedid");if(pmid.matches(Regex("^[0-9]+$")))TextButton(onClick={openBrowser(context,"https://pubmed.ncbi.nlm.nih.gov/$pmid/")}){Text("Read original publication")}
-        Text("An association does not establish causation or predict an individual's health outcome.",style=MaterialTheme.typography.bodySmall)
+            if(result!=null){
+                Text("Your match",style=MaterialTheme.typography.titleLarge)
+                ResultCard(result,showTrait=false)
+                Text("AI explanation",style=MaterialTheme.typography.titleLarge)
+                if(!model.shareResultsWithLLM)Consent(model)
+                Button(onClick={model.commentary(study)},enabled=!model.busy&&model.shareResultsWithLLM,modifier=Modifier.fillMaxWidth()){Text(if(hasCommentary)"Refresh AI explanation" else "Explain with AI")}
+                // Render generation progress inside the open sheet.
+                if(model.busy)Text(model.status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(hasCommentary)MarkdownText(model.commentary,Modifier.fillMaxWidth())
+            }else{
+                Text("Compare this research finding with your DNA on this device.",style=MaterialTheme.typography.bodyLarge)
+                Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA,modifier=Modifier.fillMaxWidth()){Text("Match my DNA on device")}
+                if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Card(onClick={researchOpen=!researchOpen},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.4f))){
+                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text("Research details",style=MaterialTheme.typography.titleMedium)
+                        Text("Publication, variants, and study statistics",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(if(researchOpen)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,contentDescription=if(researchOpen)"Hide research details" else "Show research details")
+                }
+                if(researchOpen){
+                    Column(Modifier.padding(start=16.dp,end=16.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        Text("Published study",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(study.optString("study"),style=MaterialTheme.typography.bodyMedium.copy(fontFamily=FontFamily.Default))
+                        Text("OR: odds per allele copy. Beta: trait units per allele. GWAS: genome-wide association study. Your match is genotype-adjusted; the published values below are per-allele estimates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        val effectLabel=remember(study.toString()){reportedEffectLabel(study)}
+                        for((key,label) in listOf("study_accession" to "Accession","mapped_gene" to "Genes","snps" to "Variants","strongest_snp_risk_allele" to "Reported risk allele","or_or_beta" to effectLabel,"ci_text" to "Effect interval","p_value" to "P-value","initial_sample_size" to "Discovery sample","replication_sample_size" to "Replication sample","first_author" to "Author","journal" to "Journal","date" to "Publication date")){
+                            val value=study.optString(key)
+                            if(value.isNotBlank()&&value!="null")Column{
+                                Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(value,style=MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+            val pmid=study.optString("pubmedid")
+            if(pmid.matches(Regex("^[0-9]+$")))TextButton(onClick={openBrowser(context,"https://pubmed.ncbi.nlm.nih.gov/$pmid/")}){Text("Read original publication")}
+            if(result==null)Text("An association does not establish causation or predict an individual's health outcome.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-@Composable private fun ResultCard(result: JSONObject, onClick: (()->Unit)?=null){
+@Composable private fun ResultCard(result: JSONObject, showTrait: Boolean=true, onClick: (()->Unit)?=null){
     val evidence=remember(result.toString()){Core.obj("evidence",result)}
     val palette=remember(result.toString()){vaultCardPalette(Core.obj("preview_category",result).getString("id"))}
     // Radius scale: 28dp heroes/sheets, 24dp content cards, 18dp bubbles, capsule chips.
     val shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp);val colors=CardDefaults.cardColors(containerColor=palette.first,contentColor=palette.second)
-    val body: @Composable ColumnScope.()->Unit={Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(28.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(palette.second));Text(result.optString("traitName"),fontFamily=Garamond,fontWeight=FontWeight.Medium,fontSize=24.sp);Text("${result.optString("matchedSnp")}: ${result.optString("userGenotype")} • ${if(result.optString("effectType")=="beta")"Your Beta" else "Your OR"} ${effectNumber(result.optDouble("riskScore"))}",style=MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings="tnum"));Text(when(result.optString("riskLevel")){"increased"->"▲ Increased";"decreased"->"▼ Decreased";else->"● ${result.optString("riskLevel").replaceFirstChar{it.uppercase()}}"},fontWeight=FontWeight.Bold);Text(evidence.getString("label"),style=MaterialTheme.typography.bodySmall);Text("Association, not a diagnosis.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+    val body: @Composable ColumnScope.()->Unit={Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(28.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(palette.second))
+        if(showTrait)Text(result.optString("traitName"),fontFamily=Garamond,fontWeight=FontWeight.Medium,fontSize=24.sp)
+        Text("Variant and genotype",style=MaterialTheme.typography.bodySmall,color=palette.second.copy(alpha=0.8f))
+        Text("${result.optString("matchedSnp")}: ${result.optString("userGenotype")}",style=MaterialTheme.typography.titleMedium.copy(fontFamily=FontFamily.Monospace,fontFeatureSettings="tnum"))
+        val score=effectNumber(result.optDouble("riskScore"))
+        Text(when{uncertainEffectType(result)->"Association score $score";result.optString("effectType").equals("beta",ignoreCase=true)->"Your Beta $score";else->"Your OR $score"},style=MaterialTheme.typography.titleLarge.copy(fontFeatureSettings="tnum"))
+        if(uncertainEffectType(result))Text("Effect type unavailable in the catalog metadata.",style=MaterialTheme.typography.bodySmall)
+        Text(when(result.optString("riskLevel")){"increased"->"↑ Increased";"decreased"->"↓ Decreased";else->"● ${result.optString("riskLevel").replaceFirstChar{it.uppercase()}}"},fontWeight=FontWeight.Bold)
+        Text(evidence.getString("label"),style=MaterialTheme.typography.bodySmall)
+        Text("Association, not a diagnosis.",style=MaterialTheme.typography.bodySmall,color=palette.second.copy(alpha=0.8f))
+    }}
     if(onClick!=null)Card(onClick=onClick,modifier=Modifier.fillMaxWidth(),shape=shape,colors=colors,content=body) else Card(Modifier.fillMaxWidth(),shape=shape,colors=colors,content=body)
 }
 

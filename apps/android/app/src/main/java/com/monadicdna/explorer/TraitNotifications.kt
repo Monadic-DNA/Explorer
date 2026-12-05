@@ -60,10 +60,15 @@ class TraitNotifications(private val context: Context) {
 
     fun scheduleTest(): Boolean {
         if (!enabled || !canNotify()) return false
-        val candidate=runCatching { JSONArray(prefs.getString(QUEUE,"[]")).optJSONObject(0) }.getOrNull() ?: return false
+        val queue=runCatching { JSONArray(prefs.getString(QUEUE,"[]")) }.getOrNull() ?: return false
+        if(queue.length()==0)return false
+        val firstPosition=floorMod(ZonedDateTime.now().plusDays(1).toLocalDate().toEpochDay(),queue.length()).toInt()
+        val position=floorMod(prefs.getInt(TEST_POSITION,firstPosition),queue.length())
+        val candidate=queue.optJSONObject(position) ?: return false
         ensureChannel()
         val alarm=PendingIntent.getBroadcast(context,TEST_REQUEST_CODE,alarmIntent(candidate,TEST_REQUEST_CODE),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+15_000,alarm)
+        prefs.edit().putInt(TEST_POSITION,floorMod(position+1,queue.length())).apply()
         val ids=prefs.getString(ALARM_IDS,"").orEmpty().split(',').toMutableSet();ids.add(TEST_REQUEST_CODE.toString())
         prefs.edit().putString(ALARM_IDS,ids.filter{it.isNotBlank()}.joinToString(",")).apply()
         return true
@@ -72,7 +77,7 @@ class TraitNotifications(private val context: Context) {
     fun clear() {
         cancelAlarms()
         NotificationManagerCompat.from(context).cancelAll()
-        prefs.edit().remove(QUEUE).apply()
+        prefs.edit().remove(QUEUE).remove(TEST_POSITION).apply()
     }
 
     private fun cancelAlarms(includeTest:Boolean=true) {
@@ -102,6 +107,7 @@ class TraitNotifications(private val context: Context) {
     companion object {
         const val EXTRA_STUDY_ID = "com.monadicdna.explorer.notification.STUDY_ID"
         internal const val TEST_REQUEST_CODE = 990_001
+        internal const val TEST_POSITION = "testPosition"
         private const val EXTRA_TRAIT = "trait"
         private const val EXTRA_NOTIFICATION_ID = "notificationId"
         private const val CHANNEL_ID = "daily-dna-insights"
