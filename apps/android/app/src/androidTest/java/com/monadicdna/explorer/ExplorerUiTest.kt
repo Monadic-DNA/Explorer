@@ -82,6 +82,17 @@ class ExplorerUiTest {
             model.revokeAISharing()
         }
     }
+    @Test fun receivingNewDraftUpdatesAnAlreadyOpenChat() {
+        val model=ViewModelProvider(activity.activity)[ExplorerModel::class.java]
+        activity.activity.runOnUiThread {model.acceptTerms();model.grantAISharing()}
+        activity.onNodeWithText("Chat").performClick()
+        val draft="Follow-up question: how should I interpret the supplied study result?"
+        activity.activity.runOnUiThread {model.chatDraft=draft}
+        activity.waitUntil(5_000){model.chatDraft.isEmpty()}
+        activity.onNodeWithText(draft,substring=true).assertIsDisplayed()
+        activity.activity.runOnUiThread {model.revokeAISharing()}
+    }
+
     @Test fun youScreenCanScrollToDataActions() {
         activity.onNodeWithText("You").performClick()
         activity.onNodeWithText("Your data").performScrollTo().assertIsDisplayed()

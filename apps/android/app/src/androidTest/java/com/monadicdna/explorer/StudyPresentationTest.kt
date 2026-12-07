@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -30,7 +31,7 @@ class StudyPresentationTest {
         compose.runOnIdle {model.analyze(study)}
         compose.waitUntil(10_000){!model.busy}
         assertNull(model.error)
-        compose.runOnIdle {compose.activity.setContent{VaultTheme{StudyScreen(model,study)}}}
+        compose.runOnIdle {compose.activity.setContent{VaultTheme{StudyScreen(model,study,onContinueChat={model.continueInChat(study)})}}}
         compose.onNodeWithText("Your match").assertIsDisplayed()
         compose.onNodeWithText("AI explanation").assertExists()
         compose.onNodeWithText("rs1: AG").assertIsDisplayed()
@@ -40,11 +41,24 @@ class StudyPresentationTest {
         compose.onNodeWithText(study.getString("study")).assertExists()
         compose.onNodeWithContentDescription("Hide research details").performClick()
         compose.onNodeWithText(study.getString("study")).assertDoesNotExist()
+        compose.runOnIdle {
+            model.commentary="The supplied association describes a measured trait."
+            model.commentaryStudyId=study.getInt("id")
+        }
+        compose.onNodeWithText("Continue in chat").performScrollTo().performClick()
+        compose.runOnIdle {
+            val draft=model.chatDraft
+            assertTrue(draft.contains("Test trait"))
+            assertTrue(draft.contains(study.getString("study")))
+            assertTrue(draft.contains("I carry AG at rs1"))
+            assertTrue(draft.contains("The supplied association describes a measured trait."))
+            assertTrue(draft.endsWith("Follow-up question: "))
+        }
         val uncertain=json("id" to 124,"disease_trait" to "Protein level","study" to "Protein measurement study.","snps" to "rs1","strongest_snp_risk_allele" to "rs1-A","or_or_beta" to "1.2")
         compose.runOnIdle {model.analyze(uncertain)}
         compose.waitUntil(10_000){!model.busy}
         assertNull(model.error)
-        compose.runOnIdle {compose.activity.setContent{VaultTheme{StudyScreen(model,uncertain)}}}
+        compose.runOnIdle {compose.activity.setContent{VaultTheme{StudyScreen(model,uncertain,onContinueChat={model.continueInChat(uncertain)})}}}
         compose.onNodeWithText("Association score 1.2").assertIsDisplayed()
         compose.onNodeWithText("Effect type unavailable in the catalog metadata.").assertExists()
         compose.onNodeWithText("Your OR 1.2").assertDoesNotExist()

@@ -65,7 +65,7 @@ class StudyAnalysisTest {
         activity.waitUntil(10_000){!model.dataUnlocked && !model.locking}
     }
 
-    @Test fun notificationTapUnlocksMatchedTraitAndStartsAIAfterGlobalConsent(){
+    @Test fun notificationTapUnlocksMatchedTraitWithoutStartingAI(){
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"studies":[]}"""))
             server.enqueue(MockResponse().setBody("""{"message":{"content":"This is a research association."}}"""))
@@ -88,7 +88,10 @@ class StudyAnalysisTest {
                 activity.runOnUiThread { model.analyze(matchingStudy()) }
                 activity.waitUntil(10_000){!model.busy}
                 assertNull(model.error)
-                activity.runOnUiThread { model.lockData() }
+                activity.runOnUiThread {
+                    model.grantAISharing()
+                    model.lockData()
+                }
                 activity.waitUntil(10_000){!model.dataUnlocked&&!model.locking}
                 activity.runOnUiThread { model.openTraitNotification(123) }
                 try{activity.waitUntil(15_000){model.dataUnlocked&&model.selectedStudy!=null&&!model.busy}}
@@ -96,9 +99,12 @@ class StudyAnalysisTest {
                 assertEquals("Test trait",model.selectedStudy!!.getString("disease_trait"))
                 assertEquals(123,model.selectedStudy!!.getInt("id"))
                 assertNotNull(model.resultFor(123))
-                assertFalse(model.shareResultsWithLLM)
+                assertTrue(model.shareResultsWithLLM)
+                assertEquals("",model.commentary)
+                assertEquals(-1,model.commentaryStudyId)
                 assertEquals(0,server.requestCount)
-                activity.runOnUiThread { model.grantAISharing() }
+                // This is the explicit action performed by Explain with AI.
+                activity.runOnUiThread { model.commentary(model.selectedStudy!!) }
                 val retrieval=server.takeRequest(10,TimeUnit.SECONDS)
                 val aiRequest=server.takeRequest(10,TimeUnit.SECONDS)
                 assertEquals("/api/similar-studies",retrieval?.path)

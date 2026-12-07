@@ -175,7 +175,7 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
             }
         }
     }
-    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!)}}
+    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!,onContinueChat={model.continueInChat(model.selectedStudy!!);model.selectedStudy=null;selectTab("Chat")})}}
     if(model.reportSheetOpen&&model.report.isNotEmpty())ReportSheet(model,{selectTab("Chat")}){title,html->savePdf(title,html)}
 }
 
@@ -263,7 +263,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
     }
 }
 
-@Composable internal fun StudyScreen(model: ExplorerModel,study: JSONObject){
+@Composable internal fun StudyScreen(model: ExplorerModel,study: JSONObject,onContinueChat:()->Unit){
     val context=LocalContext.current
     val studyId=study.optInt("id")
     val result=remember(model.resultsVersion,studyId){model.resultFor(studyId)}
@@ -285,7 +285,10 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 Button(onClick={model.commentary(study)},enabled=!model.busy&&model.shareResultsWithLLM,modifier=Modifier.fillMaxWidth()){Text(if(hasCommentary)"Refresh AI explanation" else "Explain with AI")}
                 // Render generation progress inside the open sheet.
                 if(model.busy)Text(model.status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                if(hasCommentary)MarkdownText(model.commentary,Modifier.fillMaxWidth())
+                if(hasCommentary){
+                    MarkdownText(model.commentary,Modifier.fillMaxWidth())
+                    TextButton(onClick={model.continueInChat(study);onContinueChat()},enabled=!model.busy,modifier=Modifier.align(Alignment.End)){Text("Continue in chat")}
+                }
             }else{
                 Text("Compare this research finding with your DNA on this device.",style=MaterialTheme.typography.bodyLarge)
                 Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA,modifier=Modifier.fillMaxWidth()){Text("Match my DNA on device")}
@@ -460,7 +463,13 @@ private fun consentDestination(value: String, key: String): String {
 @Composable private fun ChatScreen(model: ExplorerModel,openSettings: ()->Unit,personalize: ()->Unit,openAccount: ()->Unit,savePdf: (String,String)->Unit){
     var message by remember{mutableStateOf(model.chatDraft)}
     var moreQuestions by remember{mutableStateOf(false)}
-    LaunchedEffect(Unit){model.chatDraft=""}
+    LaunchedEffect(model.chatDraft){
+        val draft=model.chatDraft
+        if(draft.isNotEmpty()){
+            message=draft
+            model.chatDraft=""
+        }
+    }
     Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
         // On tablets the conversation stays a readable column instead of stretching to the screen edges.
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){

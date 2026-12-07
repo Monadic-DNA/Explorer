@@ -54,7 +54,6 @@ import UIKit
     let traitNotifications=TraitNotifications.shared
     @Published private(set) var notificationsEnabled=TraitNotifications.shared.enabled
     private var pendingNotificationStudyId:Int?
-    private var pendingNotificationCommentaryStudyId:Int?
     private var notificationTask:Task<Void,Never>?
     @Published var selectedStudy:Record?
     @Published var busy=false
@@ -82,7 +81,7 @@ import UIKit
     func acceptTerms(){try? DeviceStore.put("terms-accepted","v2");acceptedDisclaimer=true}
     @Published private(set) var shareResultsWithLLM=DeviceStore.get("ai-sharing-consent")=="v1"
     func grantAISharing(){try? DeviceStore.put("ai-sharing-consent","v1");shareResultsWithLLM=true;processPendingNotifications()}
-    func revokeAISharing(){try? DeviceStore.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;notificationTask?.cancel();aiTask?.cancel()}
+    func revokeAISharing(){try? DeviceStore.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyId=nil;notificationTask?.cancel();aiTask?.cancel()}
     private func cancelAIForSettingsChange(){aiTask?.cancel()}
     private var task:Task<Void,Never>?
     private var aiTask:Task<Void,Never>?
@@ -197,7 +196,7 @@ import UIKit
     }
     func lockData(){
         backgroundedAt=nil
-        pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil
+        pendingNotificationStudyId=nil
         notificationTask?.cancel();notificationTask=nil
         guard !locking else{return};locking=true
         let running=task;let pendingSync=syncTask;let pendingSave=customizationTask
@@ -395,37 +394,30 @@ import UIKit
     }
     func openTraitNotification(_ studyId:Int){
         guard studyId>=0 else{return}
-        pendingNotificationStudyId=studyId;pendingNotificationCommentaryStudyId=nil
+        pendingNotificationStudyId=studyId
         processPendingNotifications()
     }
+    /// Notification taps unlock and reveal matches. Explain with AI is a separate user action.
     private func processPendingNotifications(){
         if let notificationTask,!notificationTask.isCancelled{return}
-        guard pendingNotificationStudyId != nil || pendingNotificationCommentaryStudyId != nil else{return}
+        guard pendingNotificationStudyId != nil else{return}
         notificationTask=Task {
-            defer{notificationTask=nil;if !busy && shareResultsWithLLM{processPendingNotifications()}}
-            while pendingNotificationStudyId != nil || pendingNotificationCommentaryStudyId != nil {
+            defer{notificationTask=nil;if !busy && pendingNotificationStudyId != nil{processPendingNotifications()}}
+            while pendingNotificationStudyId != nil {
                 await waitForCurrentTask()
                 if !dataUnlocked {
                     let canRestore=restorable || (try? syncKeys.get()) != nil
                     let exists=vaultExists || (try? await dataVault.exists) == true
-                    guard exists || canRestore else{notice="Your saved data is not available on this device.";pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;return}
+                    guard exists || canRestore else{notice="Your saved data is not available on this device.";pendingNotificationStudyId=nil;return}
                     if !vaultExists && canRestore{restorable=true}
                     unlockSavedData();await waitForCurrentTask()
-                    guard dataUnlocked else{pendingNotificationStudyId=nil;pendingNotificationCommentaryStudyId=nil;return}
+                    guard dataUnlocked else{pendingNotificationStudyId=nil;return}
                 }
-                if let id=pendingNotificationStudyId {
-                    pendingNotificationStudyId=nil
-                    guard let result=resultFor(id) else{notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
-                    pendingNotificationCommentaryStudyId=id;selectedStudy=notificationStudy(result,id:id)
-                    commentary="";commentaryStudyId=0
-                }
-                guard shareResultsWithLLM else{return}
-                if let id=pendingNotificationCommentaryStudyId {
-                    pendingNotificationCommentaryStudyId=nil
-                    guard let result=resultFor(id) else{notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
-                    selectedStudy=notificationStudy(result,id:id)
-                    commentary(notificationStudy(result,id:id));await waitForCurrentTask()
-                }
+                guard let id=pendingNotificationStudyId else{return}
+                pendingNotificationStudyId=nil
+                guard let result=resultFor(id) else{notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
+                selectedStudy=notificationStudy(result,id:id)
+                commentary="";commentaryStudyId=0
             }
         }
     }
@@ -455,6 +447,19 @@ import UIKit
         let prompt=try await Task.detached{try Core.object("store_commentary_prompt",input)}.value
         self.commentaryStudyId=record.id;self.commentary=try await self.complete(prompt)
     }}
+    /// Prepare a follow-up draft containing this study and its current explanation.
+    func continueInChat(_ record:Record){
+        guard commentaryStudyId==record.id && !commentary.isEmpty else{return}
+        let saved=resultFor(record.id) ?? record
+        let trait=record.text("disease_trait").isEmpty ? saved.text("traitName") : record.text("disease_trait")
+        let title=record.text("study").isEmpty ? saved.text("studyTitle") : record.text("study")
+        let genotype=saved.text("userGenotype")
+        let snp=saved.text("matchedSnp").isEmpty ? saved.text("snps") : saved.text("matchedSnp")
+        let allele=saved.text("riskAllele").components(separatedBy:"-").last ?? ""
+        let genotypeContext=genotype.isEmpty || snp.isEmpty ? "" : "I carry \(genotype) at \(snp) with reported risk allele \(allele). "
+        chatDraft="I've just read the AI interpretation of my result for \"\(trait)\" (study: \"\(title)\"). \(genotypeContext) I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n\(commentary)\n\nFollow-up question: "
+    }
+
     func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100) async throws -> (rows:[Record],total:Int) {
         // Screens can ask while locked; there is nothing to show until the store is open.
         guard storeHandle != nil else{return ([],0)}

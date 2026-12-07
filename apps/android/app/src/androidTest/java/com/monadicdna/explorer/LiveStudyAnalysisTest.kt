@@ -52,7 +52,7 @@ class LiveStudyAnalysisTest {
                 assertEquals(1.203,result.optDouble("riskScore"),0.001)
                 activity.runOnUiThread {
                     model.grantAISharing()
-                    activity.activity.setContent{VaultTheme{StudyScreen(model,study)}}
+                    activity.activity.setContent{VaultTheme{StudyScreen(model,study,onContinueChat={model.continueInChat(study)})}}
                 }
                 activity.onNodeWithText("Explain with AI").performScrollTo().performClick()
                 activity.waitUntil(150_000){model.commentary.isNotBlank()||model.error!=null}

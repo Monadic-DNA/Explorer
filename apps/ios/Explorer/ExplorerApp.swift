@@ -91,7 +91,7 @@ struct ExplorerView: View {
                 }.vaultScreen().vaultTitle("More")}.tabItem{Label("More",systemImage:"ellipsis")}.tag(4)
             }
         }
-        .sheet(item:$store.selectedStudy){record in NavigationStack{StudyView(record:record).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
+        .sheet(item:$store.selectedStudy){record in NavigationStack{StudyView(record:record,go:{selectedTab=$0}).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
         // Fresh reports open full-screen; the inline copy on the Reports tab remains for revisiting.
         .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
         .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
@@ -457,6 +457,7 @@ private func reportedEffectLabel(_record:Record)->String{
 struct StudyView:View{
     @EnvironmentObject var store:ExplorerStore
     let record:Record
+    var go:(Int)->Void={_ in}
     @State private var researchOpen=false
     private var hasDNA:Bool{store.dataUnlocked && store.variantCount>0}
     private var hasCommentary:Bool{store.commentaryStudyId==record.id && !store.commentary.isEmpty}
@@ -469,7 +470,10 @@ struct StudyView:View{
                 if !store.shareResultsWithLLM{ProviderConsent()}
                 Button(hasCommentary ? "Refresh AI explanation" : "Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
                 if store.busy{Text(store.status).font(.footnote).foregroundStyle(.secondary)}
-                if hasCommentary{Text(.init(store.commentary)).textSelection(.enabled)}
+                if hasCommentary{
+                    Text(.init(store.commentary)).textSelection(.enabled)
+                    Button("Continue in chat"){store.continueInChat(record);store.selectedStudy=nil;go(1)}.disabled(store.busy).tint(VaultStyle.accent)
+                }
             }
         }else{
             Section{
@@ -718,7 +722,8 @@ struct ChatView:View{
         if store.messages.isEmpty{HStack{Spacer();Button(store.premiumActive ? "Research this in depth" : "Research this in depth • Premium"){store.research(message){message=""}}.font(.footnote).disabled(store.busy || !store.shareResultsWithLLM||store.resultCount==0||message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.padding(.horizontal).padding(.bottom,4)}
     }.vaultScreen().toolbar(.hidden,for:.navigationBar)
     // A question started on Home arrives as a draft.
-    .onAppear{if !store.chatDraft.isEmpty{message=store.chatDraft;store.chatDraft=""}}}
+    .onAppear{if !store.chatDraft.isEmpty{message=store.chatDraft;store.chatDraft=""}}
+    .onChange(of:store.chatDraft){_,draft in if !draft.isEmpty{message=draft;store.chatDraft=""}}}
 }
 struct ReportsView:View{
     @EnvironmentObject var store:ExplorerStore

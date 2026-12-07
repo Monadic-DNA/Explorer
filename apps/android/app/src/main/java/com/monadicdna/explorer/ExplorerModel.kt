@@ -28,7 +28,6 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var notificationsEnabled by mutableStateOf(traitNotifications.enabled)
         private set
     private val pendingNotificationStudyIds = ArrayDeque<Int>()
-    private var pendingNotificationCommentaryStudyId: Int? = null
     private var notificationJob: Job? = null
     /** Handle of the open encrypted store (docs/native-data-store.md); null while locked. */
     var storeHandle: Long? = null
@@ -77,7 +76,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var shareResultsWithLLM by mutableStateOf(store.get("ai-sharing-consent")=="v1")
         private set
     fun grantAISharing(){store.put("ai-sharing-consent","v1");shareResultsWithLLM=true;processPendingNotifications()}
-    fun revokeAISharing(){store.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;if(taskKind==TaskKind.AI)task?.cancel()}
+    fun revokeAISharing(){store.put("ai-sharing-consent","");shareResultsWithLLM=false;pendingNotificationStudyIds.clear();if(taskKind==TaskKind.AI)task?.cancel()}
     private fun cancelAIForSettingsChange(){if(taskKind==TaskKind.AI)task?.cancel()}
     /** On-device health metrics (Health Connect) enrich prompts with summaries, only with sharing consent. */
     val health=HealthData(app)
@@ -232,7 +231,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun lockData() {
         if(lockJob?.isActive==true)return
-        pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null
+        pendingNotificationStudyIds.clear()
         notificationJob?.cancel();notificationJob=null
         val running=task
         locking=true
@@ -417,28 +416,19 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         pendingNotificationStudyIds.addLast(studyId)
         processPendingNotifications()
     }
+    /** Notification taps unlock and reveal matches. Explain with AI is always a separate user action. */
     private fun processPendingNotifications() {
         if(notificationJob?.isActive==true)return
-        if(pendingNotificationStudyIds.isEmpty()&&pendingNotificationCommentaryStudyId==null)return
+        if(pendingNotificationStudyIds.isEmpty())return
         notificationJob=viewModelScope.launch {
             try {
-                while(pendingNotificationStudyIds.isNotEmpty()||pendingNotificationCommentaryStudyId!=null){
+                while(pendingNotificationStudyIds.isNotEmpty()){
                     waitForCurrentTask()
                     if(!dataUnlocked){
-                        if(!dataVault.exists&&!restorable){notice="Your saved data is not available on this device.";pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;return@launch}
+                        if(!dataVault.exists&&!restorable){notice="Your saved data is not available on this device.";pendingNotificationStudyIds.clear();return@launch}
                         unlockSavedData()
                         waitForCurrentTask()
-                        if(!dataUnlocked){pendingNotificationStudyIds.clear();pendingNotificationCommentaryStudyId=null;return@launch}
-                    }
-                    val commentaryId=pendingNotificationCommentaryStudyId
-                    if(commentaryId!=null){
-                        if(!shareResultsWithLLM)return@launch
-                        pendingNotificationCommentaryStudyId=null
-                        val result=resultFor(commentaryId)
-                        if(result==null){notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
-                        commentary(notificationStudy(result,commentaryId))
-                        waitForCurrentTask()
-                        continue
+                        if(!dataUnlocked){pendingNotificationStudyIds.clear();return@launch}
                     }
                     if(pendingNotificationStudyIds.isEmpty())return@launch
                     val id=pendingNotificationStudyIds.removeFirst()
@@ -446,12 +436,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
                     if(result==null){notice="That matched result is no longer available. Run all studies to refresh your matches.";continue}
                     val study=notificationStudy(result,id)
                     selectedStudy=study;commentary="";commentaryStudyId=-1
-                    pendingNotificationCommentaryStudyId=id
-                    if(!shareResultsWithLLM)return@launch
                 }
             } finally {
                 notificationJob=null
-                if(shareResultsWithLLM&&(pendingNotificationStudyIds.isNotEmpty()||pendingNotificationCommentaryStudyId!=null))processPendingNotifications()
+                if(pendingNotificationStudyIds.isNotEmpty())processPendingNotifications()
             }
         }
     }
@@ -485,6 +473,20 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         val prompt=withContext(Dispatchers.Default){Core.obj("store_commentary_prompt",storeInput("studyId" to study.optInt("id"),"customization" to ((Core.call("user_context",profileData()) as String)+healthBlock(study.optString("disease_trait"))),"accessions" to accessions))}
         commentaryStudyId=study.optInt("id");commentary=complete(prompt)
     }
+    /** Prepare a follow-up draft containing this study and its current explanation. */
+    fun continueInChat(study: JSONObject){
+        val id=study.optInt("id")
+        if(commentaryStudyId!=id||commentary.isBlank())return
+        val saved=resultFor(id)?:study
+        val trait=study.optString("disease_trait").ifBlank{saved.optString("traitName")}
+        val title=study.optString("study").ifBlank{saved.optString("studyTitle")}
+        val genotype=saved.optString("userGenotype")
+        val snp=saved.optString("matchedSnp").ifBlank{saved.optString("snps")}
+        val allele=saved.optString("riskAllele").substringAfterLast('-')
+        val genotypeContext=if(genotype.isBlank()||snp.isBlank())"" else "I carry $genotype at $snp with reported risk allele $allele. "
+        chatDraft="I've just read the AI interpretation of my result for \"$trait\" (study: \"$title\"). $genotypeContext I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n$commentary\n\nFollow-up question: "
+    }
+
     suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100): JSONObject=withContext(Dispatchers.Default){
         // Screens can ask while locked; there is nothing to show until the store is open.
         if(storeHandle==null) json("total" to 0,"count" to 0,"rows" to JSONArray())
