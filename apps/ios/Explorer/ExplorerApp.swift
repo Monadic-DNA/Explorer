@@ -442,12 +442,12 @@ struct BrowseView:View{
     }.vaultScreen().navigationTitle("Browse research")}
 }
 
-private func uncertainEffectType(_record:Record)->Bool{
+private func uncertainEffectType(_ record:Record)->Bool{
     if record.text("effectType").lowercased()=="beta"{return false}
     let interval=record.text("confidenceInterval").isEmpty ? record.text("ci_text") : record.text("confidenceInterval")
     return ["","na","n/a","nr","null","none","not reported","not available","-"].contains(interval.trimmingCharacters(in:.whitespacesAndNewlines).lowercased())
 }
-private func reportedEffectLabel(_record:Record)->String{
+private func reportedEffectLabel(_ record:Record)->String{
     let kind=record.text("effectType").lowercased()
     if kind=="beta" || (kind.isEmpty && ((try? Core.object("effect",["value":record.text("or_or_beta"),"ci":record.text("ci_text")]))?["effectType"] as? String)=="beta"){return "Reported Beta (per allele)"}
     if uncertainEffectType(record){return "Reported effect (type unknown)"}
@@ -823,7 +823,7 @@ struct VaultView:View{
         Section("Daily trait insights"){
             Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
             Toggle("Notifications",isOn:Binding(get:{store.notificationsEnabled},set:{store.setNotificationsEnabled($0)})).disabled(store.busy)
-            Button("Send test notification in 15 seconds",action:store.testTraitNotification).disabled(store.busy||!store.notificationsEnabled)
+            Button("Send test notification in 15 seconds",action:store.testTraitNotification).disabled(store.busy || !store.notificationsEnabled)
         }
         Button("Delete data from this device",role:.destructive){confirmDelete=true}.disabled(store.busy||(!store.dataUnlocked && !store.vaultExists))
     }.vaultScreen().navigationTitle("Private vault")

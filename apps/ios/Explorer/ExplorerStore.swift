@@ -407,7 +407,8 @@ import UIKit
                 await waitForCurrentTask()
                 if !dataUnlocked {
                     let canRestore=restorable || (try? syncKeys.get()) != nil
-                    let exists=vaultExists || (try? await dataVault.exists) == true
+                    var exists=vaultExists
+                    if !exists{exists=await dataVault.exists}
                     guard exists || canRestore else{notice="Your saved data is not available on this device.";pendingNotificationStudyId=nil;return}
                     if !vaultExists && canRestore{restorable=true}
                     unlockSavedData();await waitForCurrentTask()

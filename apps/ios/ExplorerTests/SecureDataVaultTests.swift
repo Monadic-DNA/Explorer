@@ -189,7 +189,8 @@ final class SecureDataVaultTests:XCTestCase {
         let store=makeStore(at:root);store.revokeAISharing()
         try await store.unlockData()
         let handle=try XCTUnwrap(store.storeHandle)
-        _=try Core.importToStore(handle,Data("# 23andMe\nrs1 1 100 AG\n".utf8),"public-test.txt")
+        let imported=try Core.importToStore(handle,Data("# 23andMe\nrs1 1 100 AG\n".utf8),"public-test.txt")
+        store.metadata=imported
         store.analyze(Record(raw:["id":123,"study_accession":"GCST1","disease_trait":"Test trait","study":"Test study","snps":"rs1 rs2","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"]))
         while store.busy{await Task.yield()}
         XCTAssertNotNil(store.resultFor(123))
