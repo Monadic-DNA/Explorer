@@ -204,7 +204,7 @@ struct HomeView<Results:View>:View{
                 }
             }
             // Right after the match count lands, offer the fastest payoff before asking for profile details.
-            if store.variantCount>0 && !ready && store.reportTitle != "Health" {
+            if store.variantCount>0 && !ready && store.reportTitle != "Health report" {
                 VStack(alignment:.leading,spacing:8){
                     Text("See your results in under a minute").font(.headline)
                     Text("Your free Health report reads your \(store.resultCount.formatted()) research matches and summarizes the findings with the strongest evidence.").font(.footnote)
@@ -236,7 +236,7 @@ struct ReportSheet:View{
                 Text(store.reportTitle).font(VaultStyle.heading(30)).multilineTextAlignment(.center)
                 Text("Monadic DNA Explorer").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption)).opacity(0.7)
             }.frame(maxWidth:.infinity).padding(24).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:24))
-            Text(.init(store.report)).font(.body)
+            MarkdownText(store.report).font(.body)
             if !store.reportQuestions.isEmpty{
                 Text("Ask a follow-up").font(.headline)
                 ForEach(store.reportQuestions,id:\.self){question in Button(question){store.chatDraft=question;store.reportSheetOpen=false;go(1)}.buttonStyle(.bordered).tint(VaultStyle.accent)}
@@ -248,6 +248,93 @@ struct ReportSheet:View{
         }.padding()}.vaultScreen().navigationTitle("Report").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.confirmationAction){Button("Close"){store.reportSheetOpen=false}}}
         .sheet(isPresented:Binding(get:{exportURL != nil},set:{if !$0{exportURL=nil}})){if let url=exportURL{DocumentExporter(url:url)}}}
     }
+}
+
+private enum MarkdownBlock{
+    case heading(String,Int)
+    case paragraph(String)
+    case unorderedList([String])
+    case orderedList([String])
+    case code(String)
+    case rule
+}
+
+private func markdownBlocks(_ markdown:String)->[MarkdownBlock]{
+    enum ListKind:Equatable{case unordered,ordered}
+    var blocks:[MarkdownBlock]=[]
+    var paragraph:[String]=[]
+    var list:[String]=[]
+    var listKind:ListKind?
+    var code:[String]?
+    func flushParagraph(){if !paragraph.isEmpty{blocks.append(.paragraph(paragraph.joined(separator:" ")));paragraph=[]}}
+    func flushList(){
+        guard let kind=listKind else{return}
+        blocks.append(kind == .unordered ? .unorderedList(list) : .orderedList(list))
+        list=[];listKind=nil
+    }
+    for line in markdown.components(separatedBy:"\n"){
+        let trimmed=line.trimmingCharacters(in:.whitespaces)
+        if code != nil{
+            if trimmed.hasPrefix("```"){blocks.append(.code(code!.joined(separator:"\n")));code=nil}
+            else{code!.append(line)}
+            continue
+        }
+        if trimmed.hasPrefix("```"){flushParagraph();flushList();code=[];continue}
+        if trimmed.isEmpty{flushParagraph();flushList();continue}
+        let rule=trimmed.filter{ !$0.isWhitespace }
+        if rule.count>=3 && (rule.allSatisfy{$0=="-"} || rule.allSatisfy{$0=="*"} || rule.allSatisfy{$0=="_"}){
+            flushParagraph();flushList();blocks.append(.rule);continue
+        }
+        if let heading=(1...4).first(where:{trimmed.hasPrefix(String(repeating:"#",count:$0)+" ")}){
+            flushParagraph();flushList();blocks.append(.heading(String(trimmed.dropFirst(heading+1)),heading));continue
+        }
+        let bulletMarker=["- ","* ","• "]
+        if let marker=bulletMarker.first(where:{trimmed.hasPrefix($0)}){
+            flushParagraph()
+            if listKind != .unordered{flushList();listKind = .unordered}
+            list.append(String(trimmed.dropFirst(marker.count)));continue
+        }
+        if let range=trimmed.range(of:#"^\d+[.)]\s+"#,options:.regularExpression){
+            flushParagraph()
+            if listKind != .ordered{flushList();listKind = .ordered}
+            list.append(String(trimmed[range.upperBound...]));continue
+        }
+        flushList();paragraph.append(trimmed)
+    }
+    flushParagraph();flushList()
+    if let code{blocks.append(.code(code.joined(separator:"\n")))}
+    return blocks
+}
+
+private struct MarkdownText:View{
+    let markdown:String
+    init(_ markdown:String){self.markdown=markdown}
+    private func inline(_ text:String)->Text{
+        let attributed=(try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        return Text(attributed)
+    }
+    var body:some View{VStack(alignment:.leading,spacing:10){
+        ForEach(Array(markdownBlocks(markdown).enumerated()),id:\.offset){_,block in
+            switch block{
+            case .heading(let text,let level):
+                inline(text).font(VaultStyle.heading(level==1 ? 26 : level==2 ? 22 : level==3 ? 19 : 17)).fixedSize(horizontal:false,vertical:true)
+            case .paragraph(let text):
+                inline(text).fixedSize(horizontal:false,vertical:true)
+            case .unorderedList(let items):
+                VStack(alignment:.leading,spacing:6){ForEach(Array(items.enumerated()),id:\.offset){_,item in
+                    HStack(alignment:.firstTextBaseline,spacing:8){Text("•").foregroundStyle(VaultStyle.accent);inline(item).fixedSize(horizontal:false,vertical:true)}
+                }}.padding(.leading,4)
+            case .orderedList(let items):
+                VStack(alignment:.leading,spacing:6){ForEach(Array(items.enumerated()),id:\.offset){index,item in
+                    HStack(alignment:.firstTextBaseline,spacing:8){Text("\(index+1).").font(.body.monospacedDigit()).frame(width:24,alignment:.trailing);inline(item).fixedSize(horizontal:false,vertical:true)}
+                }}.padding(.leading,4)
+            case .code(let text):
+                Text(text).font(.system(.body,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(10).background(VaultStyle.canvas,in:RoundedRectangle(cornerRadius:10))
+            case .rule:
+                Rectangle().fill(Color.secondary.opacity(0.35)).frame(height:1).padding(.vertical,4)
+            }
+        }
+    }.frame(maxWidth:.infinity,alignment:.leading)}
 }
 
 /// The conversation as markdown, labeled by speaker, for share and PDF export.
@@ -352,7 +439,7 @@ struct ResultsAtAGlance<Results:View>:View{
     @ViewBuilder var results:()->Results
     @State private var preview:[String:Any]=[:]
     private var insight:[String:Any]{preview["insight"] as? [String:Any] ?? [:]}
-    var body:some View{Group{
+    var body:some View{VStack(alignment:.leading,spacing:18){
         if !preview.isEmpty{
             Text("Your results at a glance").font(VaultStyle.heading(22))
             Text("\((insight["elevatedCount"] as? Int ?? 0).formatted()) elevated • \((insight["protectiveCount"] as? Int ?? 0).formatted()) protective").font(.footnote)
@@ -410,7 +497,7 @@ struct ReportCards:View{
             Image(star).resizable().scaledToFit().frame(width:28,height:28)
             VStack(alignment:.leading,spacing:4){Text("\(kind) report").font(.headline);Text(description).font(.footnote).opacity(0.8)};Spacer();
             // One plum Premium pill across cards; Free stays green; a generated report shows Open.
-            let generated=store.reportTitle==kind && !store.report.isEmpty
+            let generated=store.reportTitle=="\(kind) report" && !store.report.isEmpty
             let tier=generated ? "Open" : kind=="Health" ? "Free" : premium ? "" : "Premium"
             let pill=generated ? Color(ink) : kind=="Health" ? Color("vault_green900") : VaultStyle.purpleInk
             if !tier.isEmpty{Text(tier).font(.caption).foregroundStyle(kind=="Health" && !generated ? pill : Color.white).padding(.horizontal,10).padding(.vertical,4).background(kind=="Health" && !generated ? pill.opacity(0.12) : pill,in:Capsule())}
@@ -471,7 +558,7 @@ struct StudyView:View{
                 Button(hasCommentary ? "Refresh AI explanation" : "Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
                 if store.busy{Text(store.status).font(.footnote).foregroundStyle(.secondary)}
                 if hasCommentary{
-                    Text(.init(store.commentary)).textSelection(.enabled)
+                    MarkdownText(store.commentary).textSelection(.enabled)
                     Button("Continue in chat"){store.continueInChat(record);store.selectedStudy=nil;go(1)}.disabled(store.busy).tint(VaultStyle.accent)
                 }
             }
@@ -666,7 +753,7 @@ struct ChatView:View{
                     }.listRowSeparator(.hidden).foregroundStyle(VaultStyle.purpleInk)
                 } else {
                     VStack(alignment:.leading,spacing:8){
-                        Text(.init(item.element.1)).font(.body).textSelection(.enabled)
+                        MarkdownText(item.element.1).font(.body).textSelection(.enabled)
                         if let angles=store.researchAngles[item.offset]{DisclosureGroup("Researched \(angles.count) angles"){ForEach(angles,id:\.0){Text("• \($0.0) (\($0.1.formatted()) \($0.1==1 ? "study" : "studies"))").font(.footnote)}}.font(.footnote)}
                         if let sources=store.chatSources[item.offset],!sources.isEmpty{
                             DisclosureGroup("\(sources.count) studies used"){
@@ -742,7 +829,7 @@ struct ReportsView:View{
             ReportCards{kind in if !store.busy && store.resultCount>0{store.generateReport(kind)}}.listRowSeparator(.hidden)
             if !store.report.isEmpty {
                 Section(store.reportTitle) {
-                    Text(.init(store.report)).font(.body).textSelection(.enabled)
+                    MarkdownText(store.report).font(.body).textSelection(.enabled)
                     Button("Open report"){store.reportSheetOpen=true}
                     Button("Export Markdown report") { export("monadic-report.md", store.report) }
                 }
