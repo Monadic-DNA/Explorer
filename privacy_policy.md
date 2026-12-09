@@ -46,7 +46,7 @@ Native subscriptions and report passes are purchased through the Apple App Store
 
 Stablecoin transactions on a public blockchain, including wallet address and payment amount, are visible to anyone and cannot be deleted. The web app checks payment status using a blockchain data provider (Alchemy).
 
-Payment records are separate from the native encrypted vault-sync records.
+Store payment details are separate from native vault sync. If you enable iCloud sync on iOS, the app includes a report-pass ledger in its encrypted sync records. The ledger contains App Store transaction IDs, report-pass types, and records of pass use so the app can track which passes are available across your synced iOS devices.
 
 ### 2.5 Search and Chat Text
 - Study search sends search text to the configured Explorer backend, including for semantic retrieval. In native Chat, the first question can include a portion of each attached text document in this retrieval request; Research sends generated search terms to the backend. A question, attachment or generated term can itself contain genetic or health information. Study search is a separate data flow from sending prompts to an AI provider.
@@ -91,7 +91,7 @@ We do **not** intentionally use genotype values or individual variant results fo
 ### 4.1 AI Providers
 When you use Chat, Research, commentary or reports, AI requests can include matched SNP identifiers, genotypes and risk information; your question and conversation history; relevant profile details; optional Health summaries; and text or images you attach. Native apps require AI-sharing confirmation before these requests; changing provider, model, credentials, backend, Ollama destination, or Health sharing clears that confirmation and cancels pending work where possible. Web AI features do not use the same native confirmation control. Revocation cannot recall information already sent.
 
-- **nilAI (default):** Requests are sent directly from the app to nilAI. The app code does not establish provider-side retention, deletion, or protected-execution guarantees; consult the provider's current terms and privacy materials.
+- **nilAI (default):** AI prompts are sent directly from the app to nilAI. If you use nilAI access provided by Explorer, the app separately requests an access token from the Explorer backend. Native apps send a fresh public key with that request. The token request does not include the AI prompt. The app code does not establish provider-side retention, deletion, or protected-execution guarantees; consult the provider's current terms and privacy materials.
 - **Ollama:** Requests go to the server address you configure. A remote server operator may access request contents. The current client constructs an HTTP endpoint, so remote use may also expose contents in transit on an untrusted network.
 - **Hugging Face:** Requests are sent to Hugging Face using your configured API key and model identifier. The app's core appends `:together` to non-custom model identifiers without an explicit suffix. [Hugging Face states](https://huggingface.co/docs/inference-providers/security) that it does not store routed request bodies or responses; downstream providers have their own policies. [Together's zero data retention](https://docs.together.ai/docs/zero-data-retention) depends on account settings and configuration; retention for the actual routed configuration has not been verified.
 
@@ -100,7 +100,7 @@ Provider retention, training, review, subprocessors, and deletion practices can 
 ### 4.2 Other Services
 - **Apple iCloud/CloudKit and iCloud Keychain** store iOS sync records and, when available, sync key material when you enable sync.
 - **Google Drive and Google Play services Block Store** store Android sync records and, when supported, the sync key backup.
-- **Explorer backend and embedding service** receive study-search text and generated research terms as described in Section 2.5.
+- **Explorer backend and embedding service** receive study-search text and generated research terms as described in Section 2.5. The Explorer backend also handles nilAI access-token requests as described in Section 4.1.
 - **Dynamic** provides sign-in. See Dynamic's privacy policy.
 - **Stripe** processes card payments. See [Stripe's Privacy Policy](https://stripe.com/privacy).
 - **Apple App Store and Google Play** process native app purchases and provide purchase/entitlement information to the app.
