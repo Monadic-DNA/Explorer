@@ -641,8 +641,10 @@ private var pdfLogoCache: String?=null
 private fun pdfLogo(context: android.content.Context): String{
     pdfLogoCache?.let{return it}
     // The brand mark asset is white-on-dark and disappears on the light page; the star is the dark variant.
-    val bytes=context.resources.openRawResource(R.drawable.vault_star).use{it.readBytes()}
-    return android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP).also{pdfLogoCache=it}
+    val bitmap=android.graphics.BitmapFactory.decodeResource(context.resources,R.drawable.vault_star) ?: return ""
+    val out=ByteArrayOutputStream()
+    if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))return ""
+    return android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP).also{pdfLogoCache=it}
 }
 
 /** Renders the print HTML into a real PDF silently. Chromium rasterizes only the part of a WebView that intersects the window, so the full-height view is slid up through the window page by page; at each stop the newly exposed region rasterizes and is drawn. A single translated draw (or an offscreen view) leaves later pages blank. */

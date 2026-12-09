@@ -199,8 +199,9 @@ import UIKit
         try await refreshTraitNotifications()
         dataUnlocked=true;vaultExists=true;restorable=false;storageMessage="Saved on this device";protection=await dataVault.protection
         try setUpSync()
-        // Credit any App Store passes that arrived while locked.
-        await billing.current()
+        // Credit pending App Store passes without blocking local vault access.
+        billing.refreshPasses()
+        Task { await billing.current() }
     }
     func unlockSavedData(){work("Unlocking saved data"){try await self.unlockData()}}
     private func wipeMemory(){
