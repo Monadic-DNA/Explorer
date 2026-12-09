@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -80,7 +81,7 @@ val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
 
 @Composable fun VaultHero() {
     // Like Vault's splash screen, the brand mark turns once when the hero appears.
-    val spin = androidx.compose.animation.core.Animatable(0f)
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit){ spin.animateTo(360f, androidx.compose.animation.core.tween(3000, easing=androidx.compose.animation.core.CubicBezierEasing(0.8f,0.2f,0.5f,1f))) }
     Column(Modifier.fillMaxWidth().background(VaultColors.darkMain, RoundedCornerShape(32.dp)).padding(24.dp), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(20.dp)) {
         Image(painterResource(R.drawable.vault_brand_mark), contentDescription=null, modifier=Modifier.size(64.dp).rotate(spin.value))
