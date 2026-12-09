@@ -35,6 +35,6 @@ jobs:
         with:
           node-version: 24
       - run: brew install xcodegen
-      - run: node scripts/build-native.mjs ios device
-      - name: Build unsigned iOS app
-        run: xcodebuild -project apps/ios/Explorer.xcodeproj -scheme Explorer -destination 'generic/platform=iOS' -derivedDataPath apps/ios/build build CODE_SIGNING_ALLOWED=NO
+      - run: node scripts/build-native.mjs ios simulator
+      - name: Build iOS app without launching a simulator
+        run: xcodebuild -project apps/ios/Explorer.xcodeproj -scheme Explorer -destination 'generic/platform=iOS Simulator' -derivedDataPath apps/ios/build build ONLY_ACTIVE_ARCH=NO "ARCHS=$(uname -m)" CODE_SIGNING_ALLOWED=NO
