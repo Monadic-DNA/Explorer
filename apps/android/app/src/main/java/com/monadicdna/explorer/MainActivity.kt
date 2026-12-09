@@ -64,7 +64,6 @@ class MainActivity: FragmentActivity() {
     private val model by lazy { ViewModelProvider(this)[ExplorerModel::class.java] }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if(!BuildConfig.DEBUG)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         deviceAuthentication=DeviceAuthentication(this)
         driveAuthorization=DriveAuthorization(this)
         val weak=java.lang.ref.WeakReference(deviceAuthentication)
