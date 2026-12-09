@@ -1,5 +1,7 @@
 package com.monadicdna.explorer
 
+import androidx.compose.foundation.clickable
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -293,8 +295,8 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA,modifier=Modifier.fillMaxWidth()){Text("Match my DNA on device")}
                 if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Card(onClick={researchOpen=!researchOpen},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.4f))){
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
+            Card(modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.4f))){
+                Row(Modifier.fillMaxWidth().clickable{researchOpen=!researchOpen}.padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text("Research details",style=MaterialTheme.typography.titleMedium)
                         Text("Publication, variants, and study statistics",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
