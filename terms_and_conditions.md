@@ -71,7 +71,7 @@ In the web app, unsaved data is generally held in browser memory. Native apps pe
 ### 7.2 Saving on Your Device
 Web **Save** encrypts data with a passphrase and stores it in that browser. Native apps use device-authenticated key protection for their encrypted vaults; optional same-platform sync stores app-encrypted records in the user's private iCloud or Google Drive app-data area and uses a separate platform-managed sync key. Key backup and restoration depend on platform and device settings and are not guaranteed. The platform provider handles the account and cloud storage. You are responsible for your device, account security, and exported files. Deleting local data does not delete the cloud copy, copies on other devices, or user-managed exports. Turning off enabled sync requests deletion of live cloud records; sync-key removal is best-effort, provider backups and other copies may remain, and another syncing device may recreate cloud records.
 
-You may also export your results to a file on your device. The app does not encrypt exported files; device or storage-provider protections may still apply. We recommend that you:
+You may export your results to a file on your device. Results exports are not encrypted by the app; device or storage-provider protections may still apply. Portable vault exports are a separate option and are encrypted by the app. For unencrypted results exports, we recommend that you:
 - Store exported files securely on encrypted storage
 - Delete exported files when no longer needed
 - Never upload exported files to cloud services or unsecured locations
@@ -83,17 +83,19 @@ By using the Service, you grant Recherché Inc. a **temporary, limited license**
 ### 7.4 Accounts and Paid Features
 The native apps do not require a Monadic DNA account. Native purchases are tied to the Apple App Store or Google Play account; those providers process payment details and return purchase/entitlement information to the app. Web sign-in and payment options may use Dynamic, Stripe, and supported public blockchains. Blockchain transactions are permanent and publicly visible. Optional iCloud/Google sync uses platform accounts, not a Monadic DNA account.
 
+If you enable iCloud sync on iOS, the app includes a report-pass ledger in its encrypted sync records. See the [Privacy Policy](privacy_policy.md#24-account-and-payment-data) for details on the records that sync.
+
 We may not have contact details for every user; available contact information can vary by platform and provider.
 
 ### 7.5 Payments, Renewals, and Refunds
-Prices are shown in U.S. dollars before you pay and may change. Price changes do not affect a period you have already paid for.
+You see the applicable price and currency before you pay. Prices may change. Price changes do not affect a period you have already paid for.
 
 - **Web card subscriptions** are billed monthly through Stripe and renew automatically until you cancel through the web subscription controls. Cancellation takes effect at the end of the current billing period, and you keep access until then.
 - **Native subscriptions and report passes** are billed and managed by the Apple App Store or Google Play. Use the store account's subscription controls to cancel; renewals, refunds, and billing terms are subject to that store's rules. Report passes grant one generation of the report type purchased.
 - **Stablecoin subscriptions** are prepaid and do not renew automatically. Each payment adds access time in proportion to its U.S. dollar value at the monthly price. You must send payments from the wallet you sign in with, to the payment address shown in the app, on a supported network and in a supported token. Payments sent to the wrong address or network, or in an unsupported token, may be unrecoverable, and we are not responsible for them. Blockchain network fees are your responsibility.
 - **One-time reports** grant one generation of the report type you purchased. The timing of pass use differs by platform. Native apps can save the most recent report in the encrypted device vault; save, print, or download reports you wish to keep separately. AI-provider retention is governed by the provider's practices.
 
-Except where required by law, payments are non-refundable, including for partial subscription periods. If a paid report fails to generate because of an error on our side, or you believe you were charged in error, contact us at support@monadicdna.com and we will review your request.
+Apple and Google handle refund requests for purchases made through their respective stores under their store rules and applicable law. Web payments are non-refundable, including for partial subscription periods, except where required by law. If a paid web report fails to generate because of an error on our side, or you believe you were charged in error for a web purchase, contact us at support@monadicdna.com and we will review your request.
 
 Promotional discounts, such as the discount for connecting your X account, apply once per account unless stated otherwise and cannot be exchanged for cash.
 
@@ -108,7 +110,7 @@ You are encouraged to periodically check the application and our official channe
 ### 8.1 AI Providers
 AI requests can include matched SNP identifiers, genotypes and risk information; your questions and conversation history; relevant profile details; optional Health summaries; and text or images you attach. Native apps require AI-sharing confirmation before these requests; changing provider, model, credentials, backend, Ollama destination, or Health sharing clears that confirmation and cancels pending work where possible. Web AI features do not use the same native confirmation control. Revocation cannot recall information already sent.
 
-- **nilAI (default):** Requests are sent directly from the app. We do not make a guarantee here about provider-side retention, deletion, or protected execution; consult nilAI's current terms and privacy materials.
+- **nilAI (default):** The app sends AI prompts directly to nilAI. If you use nilAI access provided by Explorer, the app separately requests an access token from the Explorer backend. The token request does not include the AI prompt. We do not make a guarantee here about provider-side retention, deletion, or protected execution; consult nilAI's current terms and privacy materials.
 - **Ollama:** Requests go to the server address you configure. A remote server operator may access request contents. The current native client constructs an HTTP endpoint, so remote use may expose contents in transit on an untrusted network.
 - **Hugging Face:** Requests are sent using your configured API key and model identifier. Hugging Face's current terms and privacy practices apply; routing and downstream processing may vary.
 
