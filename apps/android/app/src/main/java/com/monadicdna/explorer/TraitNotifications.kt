@@ -142,6 +142,9 @@ class TraitNotificationReceiver : BroadcastReceiver() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .build()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         NotificationManagerCompat.from(context).notify(intent.getIntExtra("notificationId", studyId), notification)
     }
 }

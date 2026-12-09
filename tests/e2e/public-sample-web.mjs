@@ -1,7 +1,6 @@
 import { openBrowser } from "./public-sample-browser.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { openPortableVault } from "../vault-format.mjs";
 const root = new URL("../../.test-data/public-sample/", import.meta.url)
   .pathname;
 const origin = process.env.EXPLORER_TEST_URL || "http://127.0.0.1:3000";
@@ -137,39 +136,31 @@ try {
       " exported Web scores, genotypes, SNPs, effect types and directions match independent Python reference",
   );
   console.log("PASS web exported results", root + "web-results.tsv");
-  await page.getByRole("button", { name: /my data/i }).click();
-  await page
-    .getByRole("link", { name: "Import or export a portable encrypted vault" })
-    .click();
-  await page
-    .getByRole("heading", { name: "Portable encrypted vault", exact: true })
-    .waitFor();
-  await page.waitForLoadState("networkidle");
   const password = "public sample test only";
-  await page.getByLabel("Vault passphrase").fill(password);
-  const backupEvent = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Export encrypted vault", exact: true })
-    .click();
-  const backup = await backupEvent;
-  await backup.saveAs(root + "web-portable-vault.json");
-  const sealed = JSON.parse(
-    readFileSync(root + "web-portable-vault.json", "utf8"),
-  );
-  const snapshot = openPortableVault(sealed,password);
-  assert.equal(
-    Object.keys(snapshot.genotypes).length,
-    expected.parsedVariants,
-    "Route navigation must retain in-memory DNA",
-  );
-  assert.equal(
-    snapshot.results.length,
-    expected.matches,
-    "Route navigation must retain saved results",
-  );
-  console.log(
-    "PASS encrypted portable vault retains the full genome and all results across navigation",
-  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("heading", { name: "Save on This Device" }).waitFor();
+  await page.getByLabel("Passphrase", { exact: true }).fill(password);
+  await page.getByLabel("Confirm Passphrase", { exact: true }).fill(password);
+  await page.locator(".modal-dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator('[data-tour="save-button"]').getByText("Saved", { exact: true }).waitFor();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Welcome Back", exact: true }).waitFor();
+  await page.getByPlaceholder("Enter passphrase", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await page.getByRole("heading", { name: "Welcome Back", exact: true }).waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /my data/i }).click();
+  await page.getByText(`${expected.parsedVariants.toLocaleString("en-US")} variants loaded`, { exact: false }).first().waitFor();
+  await page.mouse.click(1350, 950);
+  await page.locator(".my-data-dropdown").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /^results/i }).click();
+  const restoredDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: /save.*file|export/i }).click();
+  const restoredLines = readFileSync(await (await restoredDownload).path(), "utf8")
+    .trim()
+    .split(/\r?\n/);
+  assert.equal(restoredLines.shift(), headers.join("\t"));
+  assert.deepEqual(restoredLines.sort(), lines.sort());
+  console.log("PASS encrypted browser vault restores the genome and all results after reload");
 } finally {
   await browser.close();
 }
