@@ -82,12 +82,6 @@ import UIKit
         premium = active
         refreshPasses()
     }
-    /// Uses one pass for `reportType`. Call only after the report was generated successfully.
-    func consumePass(_ reportType:String) {
-        guard let handle = store() else { return }
-        _ = try? Core.call("store_pass_use", ["store":handle,"reportType":reportType])
-        refreshPasses()
-    }
     func restore() async {
         loading = true; message = ""
         defer { loading = false }

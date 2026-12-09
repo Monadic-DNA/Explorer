@@ -315,6 +315,16 @@ fn use_pass(conn: &Connection, input: &Value) -> Result<Value, String> {
     Ok(json!(true))
 }
 
+fn finalize_report(conn: &Connection, input: &Value) -> Result<Value, String> {
+    let tx = conn.unchecked_transaction().map_err(sql)?;
+    if !use_pass(&tx, input)?.as_bool().unwrap_or(false) {
+        return Err("No report pass is available".into());
+    }
+    set_meta(&tx, "last_work", text(input, "value"))?;
+    tx.commit().map_err(sql)?;
+    Ok(json!(true))
+}
+
 /// The user's results for a chat question or research angle: those from the studies `accessions` lists, in that order
 /// (most similar first), as on the web. Without any matches, it falls back to the scores furthest
 /// from neutral, like getTopResultsByEffect in lib/results-database.ts.
@@ -383,6 +393,7 @@ pub fn dispatch(op: &str, input: &Value) -> Result<Value, String> {
         }
         "store_pass_credit" => credit_pass(&store.conn, input),
         "store_pass_use" => use_pass(&store.conn, input),
+        "store_pass_finalize_report" => finalize_report(&store.conn, input),
         "store_set_customization" => set_customization(store, &input["customization"]),
         // Generic encrypted values (last report, chat transcript). Same meta table as device/settings.
         "store_get_value" => Ok(json!(meta(&store.conn, text(input, "key"))?)),

@@ -92,6 +92,40 @@ fn native_binary_import_shares_text_and_gzip_semantics() {
 }
 
 #[test]
+fn results_import_rejects_bad_rows_without_replacing_the_session() {
+    let session = dispatch("session_create", Value::Null).unwrap();
+    let row = json!({"studyId":1,"riskScore":1,"riskLevel":"neutral","traitName":"Trait","studyTitle":"Study","userGenotype":"AG","riskAllele":"A","effectSize":"1","matchedSnp":"rs1","analysisDate":"2026-10-21"});
+    let import = |rows| dispatch("session_import_results", json!({"session":session,"fileName":"results.json","content":json!({"results":rows}).to_string()}));
+    import(json!([row])).unwrap();
+    let before = dispatch("session_results", json!({"session":session})).unwrap();
+    assert_eq!(before[0]["effectType"], "OR");
+    for bad in [Value::Null, json!({"studyId":2}), {
+        let mut bad = row.clone();
+        bad["riskLevel"] = json!("unknown");
+        bad
+    }] {
+        assert!(import(json!([row, bad])).is_err());
+        assert_eq!(dispatch("session_results", json!({"session":session})).unwrap(), before);
+    }
+    dispatch("session_close", json!({"session":session})).unwrap();
+}
+
+#[test]
+fn run_all_preserves_web_zero_effect_parity() {
+    let studies: Vec<_> = ["unit decrease", "[0-1]"].into_iter().enumerate().map(|(id, ci)| {
+        json!({"id":id,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0","ci_text":ci})
+    }).collect();
+    let rows = dispatch("analyze_studies", json!({"studies":studies,"genotypes":{"rs1":"AG"},"strict":true})).unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, kind) in rows.iter().zip(["beta", "OR"]) {
+        assert_eq!(row["effectType"], kind);
+        assert_eq!(row["riskLevel"], "neutral");
+        assert_eq!(row["riskScore"].as_f64(), Some(1.0));
+    }
+}
+
+#[test]
 fn parallel_run_all_is_identical_to_serial_and_stably_ordered() {
     let studies:Vec<Value>=(0..12000).map(|i|json!({"id":i,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0.25","ci_text":if i%2==0{"unit decrease"}else{"unit increase"},"study":"Parity study","disease_trait":"Parity trait"})).collect();
     let input=json!({"genotypes":{"rs1":"AG"},"studies":studies,"strict":true,"now":"2026-10-21T00:00:00Z"});

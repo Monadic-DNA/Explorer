@@ -49,10 +49,9 @@ pub fn import(input: &Value) -> Result<Value, String> {
     let content = text(input, "content");
     let filename = text(input, "fileName");
     if filename.ends_with(".json") {
-        let session: Value = serde_json::from_str(content).map_err(|_| "Invalid file format")?;
-        if !session["results"].is_array() {
-            return Err("Invalid file format".into());
-        }
+        let mut session: Value = serde_json::from_str(content).map_err(|_| "Invalid file format")?;
+        let rows = session.get_mut("results").and_then(Value::as_array_mut).ok_or("Invalid file format")?;
+        normalize_import_rows(rows)?;
         return Ok(session);
     }
     let mut lines = content.lines().filter(|s| !s.trim().is_empty());
@@ -87,7 +86,7 @@ pub fn import(input: &Value) -> Result<Value, String> {
     for line in body {
         let cols = line.split('\t').collect::<Vec<_>>();
         if cols.len() < 11 {
-            continue;
+            return Err("Incomplete results row".into());
         }
         let mut row = json!({});
         for (name, key) in COLUMNS {
@@ -122,6 +121,7 @@ pub fn import(input: &Value) -> Result<Value, String> {
         }
         rows.push(row);
     }
+    normalize_import_rows(&mut rows)?;
     Ok(
         json!({"fileName":filename,"createdDate":text(input,"now"),"totalVariants":0,"results":rows}),
     )
@@ -153,28 +153,40 @@ pub fn saved(study: &Value, analysis: &Value, now: &str) -> Value {
     }
     v
 }
+fn valid_row(r: &Value) -> bool {
+    r.is_object()
+        && r["studyId"].is_number()
+        && r["riskScore"].is_number()
+        && ["increased", "decreased", "neutral"].contains(&text(r, "riskLevel"))
+        && [
+            "traitName",
+            "studyTitle",
+            "userGenotype",
+            "riskAllele",
+            "effectSize",
+            "matchedSnp",
+            "analysisDate",
+        ]
+        .iter()
+        .all(|k| r[k].is_string())
+}
+
+fn normalize_import_rows(rows: &mut [Value]) -> Result<(), String> {
+    for (index, row) in rows.iter_mut().enumerate() {
+        if !valid_row(row) {
+            return Err(format!("Invalid results row {}", index + 1));
+        }
+        row["effectType"] = json!(if text(row, "effectType") == "beta" { "beta" } else { "OR" });
+    }
+    Ok(())
+}
+
 pub fn validate_snapshot(v: &Value) -> Result<&[Value], String> {
     if v["version"] != 1 || !v["results"].is_array() {
         return Err("Unsupported results snapshot".into());
     }
     let rows = array(&v["results"]);
-    if !rows.iter().all(|r| {
-        r.is_object()
-            && r["studyId"].is_number()
-            && r["riskScore"].is_number()
-            && ["increased", "decreased", "neutral"].contains(&text(r, "riskLevel"))
-            && [
-                "traitName",
-                "studyTitle",
-                "userGenotype",
-                "riskAllele",
-                "effectSize",
-                "matchedSnp",
-                "analysisDate",
-            ]
-            .iter()
-            .all(|k| r[k].is_string())
-    }) {
+    if !rows.iter().all(valid_row) {
         return Err("Invalid saved results in snapshot".into());
     }
     Ok(rows)

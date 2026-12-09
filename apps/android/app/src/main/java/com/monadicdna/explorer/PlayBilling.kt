@@ -115,17 +115,16 @@ class PlayBilling(app: Application, private val scope: CoroutineScope) : Purchas
     }
     /** Refreshes from Play; call before a premium check so a renewal or cancellation is seen. */
     suspend fun current(){ refreshOwned() }
-    /** Uses the report pass for [reportType]. Call only after the report was generated successfully. */
-    suspend fun consumePass(reportType: String) {
-        val purchase=passes[reportType] ?: return
+    /** Uses the purchase selected before generation. */
+    suspend fun consumePass(token: String) {
         suspendCancellableCoroutine<Unit> { continuation ->
-            client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()) { result, _ ->
+            client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(token).build()) { result, _ ->
                 if(!continuation.isActive) return@consumeAsync
                 if(result.responseCode==BillingClient.BillingResponseCode.OK) continuation.resume(Unit)
                 else continuation.resumeWithException(IllegalStateException("The report was generated, but Google Play could not mark the pass as used."))
             }
         }
-        passes=passes-reportType
+        passes=passes.filterValues{it.purchaseToken!=token}
     }
     fun restore() = run { refreshOwned(); message=if(premium||passes.isNotEmpty())"Purchases restored from Google Play." else "No active purchases found for this Google account." }
     fun close() { client.endConnection() }

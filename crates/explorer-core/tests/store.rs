@@ -244,6 +244,21 @@ fn report_passes_sync_without_losing_credits_or_uses() {
 }
 
 #[test]
+fn report_pass_finalization_saves_only_paid_reports() {
+    let store = open(&temp("pass-finalize"), 5);
+    let finalize = |value| call("store_pass_finalize_report", json!({"store":store,"reportType":"overview","value":value}));
+    let saved = || call("store_get_value", json!({"store":store,"key":"last_work"})).unwrap();
+    assert!(finalize("unpaid").is_err());
+    assert_eq!(saved(), Value::Null);
+    call("store_pass_credit", json!({"store":store,"transactionId":"t1","reportType":"overview"})).unwrap();
+    assert_eq!(finalize("paid").unwrap(), true);
+    assert!(finalize("replacement").is_err());
+    assert_eq!(saved(), "paid");
+    assert_eq!(call("store_passes", json!({"store":store})).unwrap(), json!({}));
+    store_close(store);
+}
+
+#[test]
 fn research_angles_use_results_from_similar_studies_in_order() {
     let dir = temp("research");
     let catalog = catalog_file(&dir, "v1");

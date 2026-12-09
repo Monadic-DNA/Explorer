@@ -35,7 +35,14 @@ fn study(study:&Value,genotypes:Genotypes<'_>,strict:bool,now:&str)->Option<Valu
     }
     let effect=risk::effect(size,text(study,"ci_text"));
     let analysis=risk::analyze(&json!({"genotypes":matches,"snps":snps,"riskAllele":allele,"effectSize":effect["effectSize"],"effectType":effect["effectType"],"confidenceInterval":study["ci_text"],"gwasId":study["study_accession"]}));
-    (analysis["hasMatch"]==true).then(||results::saved(study,&analysis,now))
+    (analysis["hasMatch"]==true).then(|| {
+        let mut row = results::saved(study, &analysis, now);
+        if row["riskScore"].as_f64() == Some(0.0) && risk::float(text(&effect, "effectSize")) == Some(0.0) {
+            row["riskScore"] = json!(1.0);
+            row["riskLevel"] = json!("neutral");
+        }
+        row
+    })
 }
 pub fn run(studies:&[Value],genotypes:Genotypes<'_>,strict:bool,now:&str,parallel:bool)->Vec<Value> {
     #[cfg(not(target_arch="wasm32"))]

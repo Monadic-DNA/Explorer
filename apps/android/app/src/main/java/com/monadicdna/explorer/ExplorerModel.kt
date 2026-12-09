@@ -164,13 +164,34 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** The last report and conversation survive background locks and restarts, in the encrypted store. */
     private suspend fun persistWork() {
         if(storeHandle==null)return
+        val input=storeInput("key" to "last_work","value" to workSnapshot(report,reportTitle,reportQuestions))
+        withContext(Dispatchers.Default){Core.call("store_set_value",input)}
+    }
+    private fun workSnapshot(report:String,title:String,questions:List<String>):String {
         val work=JSONObject()
-        work.put("report",report);work.put("reportTitle",reportTitle);work.put("reportQuestions",JSONArray(reportQuestions))
+        work.put("report",report);work.put("reportTitle",title);work.put("reportQuestions",JSONArray(questions))
         work.put("messages",JSONArray(messages.map{json("role" to it.first,"text" to it.second)}))
         work.put("sources",JSONObject(chatSources.mapKeys{it.key.toString()}.mapValues{JSONArray(it.value)}))
         work.put("angles",JSONObject(researchAngles.mapKeys{it.key.toString()}.mapValues{entry->JSONArray(entry.value.map{json("keyword" to it.first,"count" to it.second)})}))
         work.put("followups",JSONArray(chatFollowups));work.put("contextUsed",chatContextUsed)
-        withContext(Dispatchers.Default){Core.call("store_set_value",storeInput("key" to "last_work","value" to work.toString()))}
+        return work.toString()
+    }
+    private suspend fun finishReport(kind:String,content:String,questions:List<String>,token:String?) {
+        ensureActiveTask()
+        val title="$kind report"
+        val snapshot=workSnapshot(content,title,questions)
+        val final=storeInput("key" to "last_work","value" to snapshot)
+        withContext(NonCancellable) {
+            if(token!=null){
+                val pending=json("token" to token,"kind" to kind,"report" to content,"questions" to JSONArray(questions))
+                Core.call("store_set_value",storeInput("key" to "pending_report:$kind","value" to pending.toString()))
+                billing.consumePass(token)
+            }
+            Core.call("store_set_value",final)
+            if(token!=null)Core.call("store_set_value",storeInput("key" to "pending_report:$kind","value" to ""))
+        }
+        ensureActiveTask()
+        reportTitle=title;report=content;reportQuestions=questions;reportSheetOpen=true
     }
     private suspend fun restoreWork() {
         val raw=withContext(Dispatchers.Default){Core.call("store_get_value",storeInput("key" to "last_work")) as String?} ?: return
@@ -827,14 +848,23 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     fun generateReport(kind: String) = runScoped("Generating $kind report",TaskKind.AI) {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(resultCount>0){ "Add your DNA file first so there are matches to report on." }
-        val pass=requireAccess(kind)
+        val token=requireAccess(kind)?.let{type->
+            checkNotNull(billing.passes[type]){"No report pass is available"}.purchaseToken
+        }
+        if(token!=null){
+            val raw=Core.call("store_get_value",storeInput("key" to "pending_report:$kind")) as? String
+            val pending=raw?.takeIf{it.isNotEmpty()}?.let{JSONObject(it)}
+            if(pending!=null && pending.optString("token")==token && pending.optString("kind")==kind){
+                val questions=pending.getJSONArray("questions")
+                finishReport(kind,pending.getString("report"),(0 until questions.length()).map{questions.getString(it)},token)
+                return@runScoped
+            }
+        }
         if(kind!="Overview") {
             val prompt=reportPrompt(kind)
             val parsed=Core.obj("extract_report",complete(prompt))
-            reportTitle="$kind report";report=parsed.getString("report");reportSheetOpen=true
-            reportQuestions=(0 until parsed.getJSONArray("questions").length()).map{parsed.getJSONArray("questions").getString(it)}
-            pass?.let{billing.consumePass(it)}
-            persistWork()
+            val questions=(0 until parsed.getJSONArray("questions").length()).map{parsed.getJSONArray("questions").getString(it)}
+            finishReport(kind,parsed.getString("report"),questions,token)
             return@runScoped
         }
         // Groups arrive formatted from the store, so the full result set never reaches Kotlin.
@@ -847,12 +877,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
             val prompt=Core.call("render_prompt",json("name" to "generateMapPrompt","values" to json("groupNumber" to (i+1),"totalGroups" to groups.length(),"resultsInGroup" to batch.getInt("count"),"totalResults" to resultCount,"compactResults" to batch.getString("text"),"userContext" to userContext))) as String
             summaries.add(complete(JSONArray().put(json("role" to "user","content" to prompt))))
         }
-        reportTitle="$kind report"
         val reduce=Core.call("render_prompt",json("name" to "generateReducePrompt","values" to json("groupSummaries" to JSONArray(summaries),"userContext" to userContext))) as String
-        report=complete(JSONArray().put(json("role" to "user","content" to reduce)));reportSheetOpen=true
-        // A pass is used only once the report exists, so a failed run keeps it.
-        pass?.let{billing.consumePass(it)}
-        persistWork()
+        finishReport(kind,complete(JSONArray().put(json("role" to "user","content" to reduce))),emptyList(),token)
     }
 
 }

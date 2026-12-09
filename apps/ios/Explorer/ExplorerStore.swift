@@ -137,16 +137,29 @@ import UIKit
     private func storeInput(_ values:[String:Any]=[:]) throws -> [String:Any] {values.merging(["store":try handle()]){$1}}
     /// The last report and conversation survive background locks and restarts, in the encrypted store.
     private func persistWork(){
-        guard let input=try? storeInput() else{return}
+        try? saveWork(report, reportTitle, reportQuestions, pass:nil)
+    }
+    private func saveWork(_ report:String,_ title:String,_ questions:[String],pass:String?) throws {
         let work:[String:Any]=[
-            "report":report,"reportTitle":reportTitle,"reportQuestions":reportQuestions,
+            "report":report,"reportTitle":title,"reportQuestions":questions,
             "messages":messages.map{["role":$0.0,"text":$0.1]},
             "sources":Dictionary(uniqueKeysWithValues:chatSources.map{(String($0.key),$0.value)}),
             "angles":Dictionary(uniqueKeysWithValues:researchAngles.map{(String($0.key),$0.value.map{["keyword":$0.0,"count":$0.1]})}),
             "followups":chatFollowups,"contextUsed":chatContextUsed
         ]
-        guard let data=try? JSONSerialization.data(withJSONObject:work),let text=String(data:data,encoding:.utf8) else{return}
-        _=try? Core.call("store_set_value",input.merging(["key":"last_work","value":text]){$1})
+        let text=String(decoding:try JSONSerialization.data(withJSONObject:work),as:UTF8.self)
+        if let pass {
+            defer{billing.refreshPasses()}
+            _=try Core.call("store_pass_finalize_report",storeInput(["reportType":pass,"value":text]))
+        } else {
+            _=try Core.call("store_set_value",storeInput(["key":"last_work","value":text]))
+        }
+    }
+    private func finishReport(_ report:String,kind:String,questions:[String],pass:String?) throws {
+        try Task.checkCancellation()
+        let title="\(kind) report"
+        try saveWork(report,title,questions,pass:pass)
+        reportTitle=title;self.report=report;reportQuestions=questions;reportSheetOpen=true
     }
     private func restoreWork(){
         guard let raw=try? Core.call("store_get_value",(try? storeInput()) ?? [:]) as? String,let data=raw.data(using:.utf8),
@@ -808,10 +821,7 @@ import UIKit
         if kind != "Overview" {
             let content=try await self.complete(try await self.reportPrompt(kind))
             let parsed=try Core.object("extract_report",content)
-            self.reportTitle="\(kind) report";self.report=parsed["report"] as? String ?? content;self.reportQuestions=parsed["questions"] as? [String] ?? [];self.reportSheetOpen=true
-            // A pass is used only once the report exists, so a failed run keeps it.
-            if let pass{self.billing.consumePass(pass)}
-            self.persistWork()
+            try self.finishReport(parsed["report"] as? String ?? content,kind:kind,questions:parsed["questions"] as? [String] ?? [],pass:pass)
             return
         }
         // Groups arrive formatted from the store, so the full result set never reaches Swift.
@@ -825,8 +835,7 @@ import UIKit
             summaries.append(try await self.complete([["role":"user","content":prompt]]))
         }
         let reduce=try Core.string("render_prompt",["name":"generateReducePrompt","values":["groupSummaries":summaries,"userContext":userContext]])
-        self.reportTitle="\(kind) report";self.report=try await self.complete([["role":"user","content":reduce]]);self.reportSheetOpen=true
-        if let pass{self.billing.consumePass(pass)}
-        self.persistWork()
+        let report=try await self.complete([["role":"user","content":reduce]])
+        try self.finishReport(report,kind:kind,questions:[],pass:pass)
     }}
 }
