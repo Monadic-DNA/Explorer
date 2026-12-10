@@ -4,8 +4,7 @@ import path from "path";
 
 let pgPool: Pool | null = null;
 
-function getSSLConfig(connectionString: string) {
-  const hostname = new URL(connectionString).hostname;
+function getSSLConfig(hostname: string) {
   if (['localhost','127.0.0.1','[::1]'].includes(hostname)) return false;
   // Managed database connections must validate the server certificate, including custom project CAs.
   if (process.env.DATABASE_CA_CERT) return { ca:process.env.DATABASE_CA_CERT, rejectUnauthorized:true };
@@ -25,9 +24,14 @@ export function getDb(): Pool {
   }
 
   if (!pgPool) {
+    const connectionUrl = new URL(postgresDb);
+    // pg lets URL TLS options replace the explicit ssl config, including the CA.
+    for (const key of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) {
+      connectionUrl.searchParams.delete(key);
+    }
     pgPool = new Pool({
-      connectionString: postgresDb,
-      ssl: getSSLConfig(postgresDb),
+      connectionString: connectionUrl.href,
+      ssl: getSSLConfig(connectionUrl.hostname),
       // Set HNSW ef_search parameter for better recall in semantic search
       // This increases the number of candidates examined by the HNSW index
       options: '-c hnsw.ef_search=1000'
