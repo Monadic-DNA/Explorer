@@ -1,12 +1,12 @@
 # Monadic DNA Explorer - Terms and Conditions
-**Effective Date:** October 13, 2026 
-**Version:** 2.0
+**Effective Date:** December 2, 2026
+**Version:** 2.1
 
 ---
 
 ## 1. Welcome to Monadic DNA Explorer
 
-These Terms and Conditions (“Terms”) govern your use of the **Monadic DNA Explorer** web application (“Service,” “App,” or “Platform”), operated by **Recherché Inc.**, a Delaware corporation headquartered in New York City (“we,” “us,” or “our”).
+These Terms and Conditions (“Terms”) govern your use of the **Monadic DNA Explorer** web application and native iOS and Android apps (“Service,” “App,” or “Platform”), operated by **Recherché Inc.**, a Delaware corporation headquartered in New York City (“we,” “us,” or “our”).
 
 By accessing or using the Service, you agree to be bound by these Terms. If you do not agree, please do not use the Service.
 
@@ -34,11 +34,12 @@ Through Monadic DNA Explorer, users can:
 - Upload genotype data (e.g., from 23andMe or AncestryDNA).
 - Explore published GWAS data curated by the **NHGRI-EBI GWAS Catalog**.
 - Apply research filters and view quality scores for each study.
-- Optionally use **AI-based interpretation**, chat, and reports. By default these run on **Nillion’s nilAI**, which processes requests inside **Trusted Execution Environments (TEEs)**. You may instead choose another AI provider (Section 8.1).
-- Optionally save your data **encrypted on your own device** so you can return to it later.
-- Optionally sign in and purchase paid features, such as a subscription or one-time reports.
+- Optionally use AI-based interpretation, chat, and reports, which send prompt content to the selected AI provider (Section 8.1). Native apps require AI-sharing confirmation first.
+- Save data in an encrypted local vault in the native apps, or use the web app's save feature.
+- Optionally enable native encrypted sync through iCloud or Google Drive, independently of direct AI-provider requests.
+- Purchase subscriptions or report passes through the Apple App Store, Google Play, or supported web payment options.
 
-Uploaded genetic data is processed **locally in your browser**. We **do not store or retain** your genetic data or results on our servers.
+Importing a genotype file is processed locally and does not upload the raw file. AI prompts, study-search text, optional cloud sync, and user-selected exports are separate data flows described in our Privacy Policy. AI providers and platform cloud services may process data you choose to send to them.
 
 ---
 
@@ -63,17 +64,14 @@ If you upload data belonging to someone else, you confirm that you have legal au
 ## 7. User Data and Ownership
 
 ### 7.1 Processing
-Uploaded data is processed **locally** in your browser. We do **not** store, back up, or retain your genetic data or analysis results on our servers.
+The genotype file you select is parsed and matched locally. AI features send matched results and relevant prompt content to the selected provider; native apps require AI-sharing confirmation first, while web AI features do not use the same confirmation control. Study retrieval can send questions, portions of native Chat text attachments, or generated search terms to the configured Explorer backend as a separate data flow. Optional native sync separately uploads encrypted vault records to Apple or Google services. See the Privacy Policy for the data categories, destinations, and limits of deletion.
 
-By default, your genetic data and analysis results (matched SNPs and calculated risk scores) are kept **in memory only** and are deleted when you close your browser tab or reload the page.
+In the web app, unsaved data is generally held in browser memory. Native apps persist data, including the most recent conversation and report, in an encrypted on-device vault until deleted.
 
 ### 7.2 Saving on Your Device
-If you click **Save**, your genetic data, analysis results, and personalization details are encrypted with a passphrase you choose and stored in your browser on that device only. You are responsible for:
-- Keeping your passphrase safe. We cannot recover your passphrase or your saved data if you forget it.
-- The security of the device and browser where you save data. Anyone who knows your passphrase and can use that browser can open your saved data.
-- Deleting saved data when you no longer need it, using the My Data menu or by clearing your browser's site data.
+Web **Save** encrypts data with a passphrase and stores it in that browser. Native apps use device-authenticated key protection for their encrypted vaults; optional same-platform sync stores app-encrypted records in the user's private iCloud or Google Drive app-data area and uses a separate platform-managed sync key. Key backup and restoration depend on platform and device settings and are not guaranteed. The platform provider handles the account and cloud storage. You are responsible for your device, account security, and exported files. Deleting local data does not delete the cloud copy, copies on other devices, or user-managed exports. Turning off enabled sync requests deletion of live cloud records; sync-key removal is best-effort, provider backups and other copies may remain, and another syncing device may recreate cloud records.
 
-You may also export your results to a file on your device. Exported files are not encrypted. We recommend that you:
+You may export your results to a file on your device. Results exports are not encrypted by the app; device or storage-provider protections may still apply. Portable vault exports are a separate option and are encrypted by the app. For unencrypted results exports, we recommend that you:
 - Store exported files securely on encrypted storage
 - Delete exported files when no longer needed
 - Never upload exported files to cloud services or unsecured locations
@@ -83,25 +81,25 @@ You retain full ownership of your uploaded data.
 By using the Service, you grant Recherché Inc. a **temporary, limited license** to process that data solely for the purpose of providing the Service.
 
 ### 7.4 Accounts and Paid Features
-Accounts are optional and are only required for paid features. Sign-in is provided by Dynamic, using an email address or crypto wallet. Card payments are processed by Stripe, and stablecoin payments are made on public blockchains, where transactions are permanent and publicly visible. Your genetic data is never linked to your account.
+The native apps do not require a Monadic DNA account. Native purchases are tied to the Apple App Store or Google Play account; those providers process payment details and return purchase/entitlement information to the app. Web sign-in and payment options may use Dynamic, Stripe, and supported public blockchains. Blockchain transactions are permanent and publicly visible. Optional iCloud/Google sync uses platform accounts, not a Monadic DNA account.
 
-Because we do not keep contact details in our own systems, we generally **cannot send individualized notifications** (including policy updates or incident alerts).
+If you enable iCloud sync on iOS, the app includes a report-pass ledger in its encrypted sync records. See the [Privacy Policy](privacy_policy.md#24-account-and-payment-data) for details on the records that sync.
+
+We may not have contact details for every user; available contact information can vary by platform and provider.
 
 ### 7.5 Payments, Renewals, and Refunds
-Prices are shown in U.S. dollars before you pay and may change. Price changes do not affect a period you have already paid for.
+You see the applicable price and currency before you pay. Prices may change. Price changes do not affect a period you have already paid for.
 
-- **Card subscriptions** are billed monthly through Stripe and renew automatically until you cancel. You can cancel at any time with the Cancel Subscription option in the subscription panel on the Chat or Analyze pages. Cancellation takes effect at the end of the current billing period, and you keep access until then.
+- **Web card subscriptions** are billed monthly through Stripe and renew automatically until you cancel through the web subscription controls. Cancellation takes effect at the end of the current billing period, and you keep access until then.
+- **Native subscriptions and report passes** are billed and managed by the Apple App Store or Google Play. Use the store account's subscription controls to cancel; renewals, refunds, and billing terms are subject to that store's rules. Report passes grant one generation of the report type purchased.
 - **Stablecoin subscriptions** are prepaid and do not renew automatically. Each payment adds access time in proportion to its U.S. dollar value at the monthly price. You must send payments from the wallet you sign in with, to the payment address shown in the app, on a supported network and in a supported token. Payments sent to the wrong address or network, or in an unsupported token, may be unrecoverable, and we are not responsible for them. Blockchain network fees are your responsibility.
-- **One-time reports** grant one generation of the report type you purchased. The pass is used when report generation starts. Reports are not stored on our servers, so save, print, or download your report before closing it.
+- **One-time reports** grant one generation of the report type you purchased. The timing of pass use differs by platform. Native apps can save the most recent report in the encrypted device vault; save, print, or download reports you wish to keep separately. AI-provider retention is governed by the provider's practices.
 
-Except where required by law, payments are non-refundable, including for partial subscription periods. If a paid report fails to generate because of an error on our side, or you believe you were charged in error, contact us at support@monadicdna.com and we will review your request.
+Apple and Google handle refund requests for purchases made through their respective stores under their store rules and applicable law. Web payments are non-refundable, including for partial subscription periods, except where required by law. If a paid web report fails to generate because of an error on our side, or you believe you were charged in error for a web purchase, contact us at support@monadicdna.com and we will review your request.
 
 Promotional discounts, such as the discount for connecting your X account, apply once per account unless stated otherwise and cannot be exchanged for cash.
 
-However, in the event of a security incident, policy change, or other material update, we will make **reasonable efforts** to notify users through:
-- **Prominent in-app banner** displayed on the application homepage
-- **Public announcement** on our official social media channels (Twitter/X, LinkedIn)
-- **Notice posted** in our public GitHub repository
+In the event of a security incident, policy change, or other material update, we intend to make reasonable efforts to provide notice as appropriate, including through available app or public channels and any individual notices required by law.
 
 You are encouraged to periodically check the application and our official channels for important announcements.
 
@@ -110,24 +108,25 @@ You are encouraged to periodically check the application and our official channe
 ## 8. Third-Party Services
 
 ### 8.1 AI Providers
-When you use AI features, the relevant analysis results, your question, and any personalization details are sent to the AI provider you select.
-- **Nillion’s nilAI (default)** executes computations inside **Trusted Execution Environments (TEEs)**, outside our infrastructure. Neither Recherché Inc. nor Nillion can access plaintext data.
-- **Ollama** sends requests to the server address you configure.
-- **Hugging Face** sends requests to Hugging Face using your own API key, under Hugging Face’s terms. These requests are not processed in a TEE.
+AI requests can include matched SNP identifiers, genotypes and risk information; your questions and conversation history; relevant profile details; optional Health summaries; and text or images you attach. Native apps require AI-sharing confirmation before these requests; changing provider, model, credentials, backend, Ollama destination, or Health sharing clears that confirmation and cancels pending work where possible. Web AI features do not use the same native confirmation control. Revocation cannot recall information already sent.
 
-Recherché Inc. is **not responsible** for any security breaches, malfeasance, or data incidents that occur within AI providers’ systems.
+- **nilAI (default):** The app sends AI prompts directly to nilAI. If you use nilAI access provided by Explorer, the app separately requests an access token from the Explorer backend. The token request does not include the AI prompt. We do not make a guarantee here about provider-side retention, deletion, or protected execution; consult nilAI's current terms and privacy materials.
+- **Ollama:** Requests go to the server address you configure. A remote server operator may access request contents. The current native client constructs an HTTP endpoint, so remote use may expose contents in transit on an untrusted network.
+- **Hugging Face:** Requests are sent using your configured API key and model identifier. Hugging Face's current terms and privacy practices apply; routing and downstream processing may vary.
+
+Study retrieval is separate from AI inference and can send question text, portions of native Chat text attachments, or generated terms to the configured Explorer backend. Its search service can cache normalized query text in process memory, and some study-search parameters can appear in backend logs; infrastructure logging and retention have not been independently verified. Do not send information unless you accept those destinations and their current practices.
 
 ### 8.2 GWAS Catalog
 We use publicly available GWAS data from the **NHGRI-EBI GWAS Catalog**.  
 We do not guarantee the accuracy or completeness of third-party research data.
 
-### 8.3 Analytics and Advertising
-We use **Google Analytics** to understand how users interact with the Service, and advertising measurement tools from **Google Ads**, **Reddit**, and **X** to understand which ads bring people to the Service. These tools receive usage events and, for advertising tools, your IP address and browser user agent. See our Privacy Policy for details.
+### 8.3 Web Analytics and Advertising
+The web app uses **Google Analytics** to understand how users interact with it, and advertising measurement tools from **Google Ads**, **Reddit**, and **X** to understand which ads bring people to the web app. These tools can receive usage events and identifiers such as IP address and, for some events, browser user agent. See our Privacy Policy for details.
 - You can limit tracking via browser settings, a content blocker, or Google’s Analytics Opt-Out extension.
-- Genetic data, analysis results, and personalization details are never sent to analytics or advertising providers.
+- Events can reveal use of DNA-related features and include counts; error events may include truncated error messages. App event payloads are not intended to include genotype values, individual matched variants, report contents or personalization details.
 
-### 8.4 Sign-in, Payment, and Referral Providers
-Sign-in is provided by **Dynamic**, card payments by **Stripe**, and stablecoin payment checks by **Alchemy**. If you connect your X account for a discount, purchase information is shared with **ReplyCorp** to reward referrals. Your use of these services is also subject to their terms.
+### 8.4 Sign-in, Payment, Sync, and Referral Providers
+Web sign-in is provided by **Dynamic**, web card payments by **Stripe**, and stablecoin payment checks by **Alchemy**. Native purchases use the Apple App Store or Google Play, and native sync uses iCloud/CloudKit or Google Drive and Play services Block Store. If you connect your X account for a web discount, purchase information is shared with **ReplyCorp** to reward referrals. Provider terms also apply.
 
 ---
 
@@ -192,16 +191,14 @@ Your privacy is governed by our **Privacy Policy**, which explains:
 
 ## 15. Modifications
 
-We may update these Terms periodically.  
-Because we do not keep contact details in our own systems, we cannot send notifications.  
-The latest version will always be available on our public website and Github repository.
+We may update these Terms periodically. Notice may be provided through available app or public channels, or directly where required by law. The latest version will be available on our public website and GitHub repository.
 
 ---
 
 ## 16. Termination
 
 We may suspend or discontinue access at any time.  
-When you close your browser tab, genetic data held in memory is deleted automatically. Data you saved on your device remains there until you delete it.
+Closing a web browser tab removes unsaved web data from that tab. Native app data remains in its encrypted vault until you delete it; optional synced records and exports are separate copies and must be managed separately.
 
 ---
 
@@ -227,7 +224,8 @@ Email: support@monadicdna.com
 
 By using Monadic DNA Explorer, you acknowledge that:
 - You understand it is a **research and educational tool**, not a medical product.
-- We do **not** store your genetic data on our servers or maintain contact records.
-- You are responsible for your passphrase and the device where you save data.
-- We are **not responsible** for third-party systems such as AI providers, Dynamic, Stripe, Google, Reddit, or X.
+- Importing a raw genotype file is processed locally, but AI features, study search, attachments, and optional platform sync may send data off-device as described in the Privacy Policy.
+- Native apps store data in an encrypted local vault; optional sync stores encrypted records in platform cloud services, and deletion of one copy does not delete copies on other devices or provider backups.
+- You are responsible for your device, platform accounts, web passphrase, and exported files; native sync-key recovery depends on the platform.
+- We do **not** independently verify third-party AI, cloud, billing, or infrastructure retention and security practices.
 - You agree to review these Terms periodically for updates.

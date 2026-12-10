@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Every file the app creates, including SQLite's journal files, is unreadable while the device is locked. -->
+	<key>com.apple.developer.default-data-protection</key>
+	<string>NSFileProtectionComplete</string>
+	<!-- Apple Health metrics enrich reports and chat; read-only, aggregates only. -->
+	<key>com.apple.developer.healthkit</key>
+	<true/>
+	<!-- Encrypted sync records live in the user's own iCloud private database. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.monadicdna.explorer</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- The sync key is a synchronizable iCloud Keychain item. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.monadicdna.explorer</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,40 @@
+name: Native clients
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+      - run: node scripts/build-native.mjs android arm64-v8a
+      - run: apps/android/gradlew -p apps/android assembleDebug testDebugUnitTest lintDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: explorer-android-debug
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: brew install xcodegen
+      - run: node scripts/build-native.mjs ios simulator
+      - name: Build iOS app without launching a simulator
+        run: xcodebuild -project apps/ios/Explorer.xcodeproj -scheme Explorer -destination 'generic/platform=iOS Simulator' -derivedDataPath apps/ios/build build ONLY_ACTIVE_ARCH=NO "ARCHS=$(uname -m)" CODE_SIGNING_ALLOWED=NO

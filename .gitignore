@@ -19,6 +19,10 @@
 .DS_Store
 *.pem
 
+# Android release signing (never commit)
+apps/android/upload-keystore.jks
+apps/android/keystore.properties
+
 # debug
 npm-debug.log*
 yarn-debug.log*
@@ -41,3 +45,34 @@ yarn-error.log*
 /CLAUDE.md
 /scripts/ga-performance.env
 /.junie/
+
+# Shared Rust and generated native bindings
+/target/
+/lib/generated/
+/apps/android/.gradle/
+/apps/android/local.properties
+/apps/android/**/build/
+/apps/android/app/src/main/jniLibs/
+/apps/android/app/src/main/java/com/monadicdna/explorer/core/
+/apps/ios/Generated/
+/apps/ios/build/
+/apps/ios/*.xcodeproj/
+/apps/ios/*.xcworkspace/
+/.test-data/
+/apps/ios/TestData/
+/apps/android/app/src/androidTest/assets/public-sample/
+
+# Kotlin compiler workspace cache
+apps/android/.kotlin/
+# Android Studio project settings for apps/android
+/apps/android/.idea/
+
+apps/ios/*.xcresult/
+apps/ios/test-attachments/
+
+# Database connection files (for example .uat-db or .prod-db) hold credentials.
+/.*-db
+# Catalog snapshots are uploaded to the Space; only catalog/snapshot.json is committed.
+/catalog/dist/
+/apps/android/app/src/main/assets/catalog.zst
+/apps/android/app/src/main/assets/catalog.json

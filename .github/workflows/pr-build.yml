@@ -27,6 +27,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install shared core toolchain
+        run: rustup show active-toolchain
+
+      - name: Test Rust and WASM contracts
+        run: |
+          npm run core:test
+          npm test
+          npm run test:run-all
+
       - name: Run linter
         run: npm run lint
 
