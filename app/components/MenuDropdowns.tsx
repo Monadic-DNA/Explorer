@@ -86,7 +86,7 @@ export function MyDataDropdown({
               <p><strong>23andMe:</strong> .txt file<br />
               <strong>AncestryDNA:</strong> .txt file<br />
               <strong>Monadic DNA:</strong> .txt, .csv, .tsv</p>
-              <p className="file-limit">Maximum file size: 50MB</p>
+              <p className="file-limit">Maximum file size: 100MB raw or 150MB gzip</p>
             </div>
 
             <div className="info-block">

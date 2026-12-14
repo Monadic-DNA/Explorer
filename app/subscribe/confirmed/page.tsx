@@ -15,7 +15,7 @@ function SubscribeConfirmedContent() {
   const trackedRef = useRef(false);
 
   useEffect(() => {
-    refreshSubscription(true);
+    refreshSubscription();
     window.dispatchEvent(new CustomEvent("premiumAccessUpdated"));
     if (!trackedRef.current) {
       trackedRef.current = true;

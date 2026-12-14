@@ -170,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Check immediately
       const isActive = await checkSubscription(walletAddress);
 
-      // Only retry if not skipping retries (used for payment success page, not manual refresh)
+      // Post-checkout retries let Stripe's search index catch up; manual refreshes skip them.
       if (!isActive && !skipRetries) {
         console.log('[AuthProvider] Subscription not active yet, will retry...');
 

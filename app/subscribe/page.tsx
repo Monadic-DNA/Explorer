@@ -31,7 +31,7 @@ function SubscribeContent() {
   }, [initializeDynamic, isDynamicInitialized]);
 
   const handlePaymentSuccess = async () => {
-    await refreshSubscription(true);
+    await refreshSubscription();
     window.dispatchEvent(new CustomEvent("premiumAccessUpdated"));
     router.push("/subscribe/confirmed");
   };

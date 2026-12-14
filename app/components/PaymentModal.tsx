@@ -26,7 +26,9 @@ type Currency = 'USDC' | 'USDT' | 'DAI';
 type Step = 'choice' | 'amount' | 'currency' | 'confirm' | 'processing' | 'confirming' | 'card-payment' | 'card-success';
 
 export default function PaymentModal({ isOpen = true, onClose, onSuccess, display = 'modal' }: PaymentModalProps) {
-  const { primaryWallet } = useDynamicContext();
+  const { primaryWallet, user } = useDynamicContext();
+  // Card billing needs the verified address. Stablecoin transfers use primaryWallet for signing.
+  const cardWalletAddress = primaryWallet?.address || user?.verifiedCredentials?.find((credential: { address?: string }) => credential.address)?.address;
   const [step, setStep] = useState<Step>('choice');
   const [amount, setAmount] = useState('4.99');
   const [currency, setCurrency] = useState<Currency>('USDC');
@@ -164,9 +166,9 @@ export default function PaymentModal({ isOpen = true, onClose, onSuccess, displa
     }
   }, [isOpen]);
 
-  // Detect wallet disconnect and close modal
+  // Stablecoin steps require an actively connected signing wallet.
   useEffect(() => {
-    if (isOpen && !primaryWallet && step !== 'choice') {
+    if (isOpen && !primaryWallet && step !== 'choice' && step !== 'card-payment' && step !== 'card-success') {
       // User disconnected wallet during payment flow
       setError('Wallet disconnected. Please reconnect to continue.');
       setStep('choice');
@@ -254,7 +256,8 @@ export default function PaymentModal({ isOpen = true, onClose, onSuccess, displa
   };
 
   const handleChoosePayment = (nextStep: Step) => {
-    if (!primaryWallet?.address) {
+    const requiredWalletAddress = nextStep === 'card-payment' ? cardWalletAddress : primaryWallet?.address;
+    if (!requiredWalletAddress) {
       setError('Please sign in with your wallet to subscribe.');
       return;
     }
@@ -645,12 +648,12 @@ export default function PaymentModal({ isOpen = true, onClose, onSuccess, displa
           </div>
         )}
 
-        {step === 'card-payment' && primaryWallet?.address && (
+        {step === 'card-payment' && cardWalletAddress && (
           <div className="payment-step">
             <button className="back-button" onClick={() => setStep('choice')}>← Back</button>
 
             <StripeSubscriptionForm
-              walletAddress={primaryWallet.address}
+              walletAddress={cardWalletAddress}
               onSuccess={handleCardPaymentSuccess}
               onCancel={() => setStep('choice')}
             />

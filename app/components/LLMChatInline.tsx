@@ -371,6 +371,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         console.log(`[LLM Chat] Processed ${processedAttachments.length} attachments`);
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : "Failed to process attachments";
+        setInputValue(query);
         setError(errorMessage);
         setIsLoading(false);
         return;
@@ -494,12 +495,10 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         throw new Error("No response generated from LLM");
       }
 
-      // Parse and strip the FOLLOWUP block from the response
-      const followupMatch = accumulatedContent.split(/\n+FOLLOWUP:\n/);
-      const displayContent = followupMatch[0].trim();
-      const followupQuestions = followupMatch[1]
-        ? followupMatch[1].split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2).trim()).filter(Boolean)
-        : [];
+      // Parse the answer and FOLLOWUP block with the shared core, matching native clients.
+      const extracted = coreCall<{ answer: string; questions: string[] }>('research_extract', { content: accumulatedContent });
+      const displayContent = extracted.answer;
+      const followupQuestions = extracted.questions;
 
       setMessages(prev => {
         const updated = [...prev];
@@ -530,16 +529,18 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       }
 
       setError(errorMessage);
+      setInputValue(query);
 
-      // Remove the empty assistant message if error occurred before any content
+      // Remove only the empty failed exchange and keep the draft for retry.
       setMessages(prev => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
-          return prev.slice(0, -1);
+        const updated = [...prev];
+        const lastMsg = updated[updated.length - 1];
+        if (lastMsg?.role === 'assistant' && !lastMsg.content) {
+          updated.pop();
+          if (updated[updated.length - 1]?.role === 'user') updated.pop();
         }
-        return prev;
+        return updated;
       });
-    } finally {
       setIsLoading(false);
       setLoadingStatus('');
     }
@@ -602,11 +603,9 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       if (!accumulatedContent) throw new Error('No response from research pipeline.');
 
-      const followupMatch = accumulatedContent.split(/\n+FOLLOWUP:\n/);
-      const displayContent = followupMatch[0].trim();
-      const followupQuestions = followupMatch[1]
-        ? followupMatch[1].split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2).trim()).filter(Boolean)
-        : [];
+      const extracted = coreCall<{ answer: string; questions: string[] }>('research_extract', { content: accumulatedContent });
+      const displayContent = extracted.answer;
+      const followupQuestions = extracted.questions;
 
       setMessages(prev => {
         const updated = [...prev];
@@ -618,10 +617,15 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       let errorMessage = err instanceof Error ? err.message : 'Research failed.';
       if (errorMessage.includes('429')) errorMessage = 'Rate limit exceeded. Please wait and try again.';
       setError(errorMessage);
+      setInputValue(query);
       setMessages(prev => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg?.role === 'assistant' && !lastMsg.content) return prev.slice(0, -1);
-        return prev;
+        const updated = [...prev];
+        const lastMsg = updated[updated.length - 1];
+        if (lastMsg?.role === 'assistant' && !lastMsg.content) {
+          updated.pop();
+          if (updated[updated.length - 1]?.role === 'user') updated.pop();
+        }
+        return updated;
       });
     } finally {
       setIsLoading(false);

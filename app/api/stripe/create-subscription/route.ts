@@ -174,7 +174,12 @@ export async function POST(request: NextRequest) {
       console.log(`[Stripe] Discount applied:`, discountInfo);
     }
 
-    const confirmationSecret = invoice.confirmation_secret?.client_secret;
+    // The embedded latest_invoice can omit its confirmation details. Read the
+    // invoice directly so the form receives the PaymentIntent client secret.
+    const confirmedInvoice = await stripe.invoices.retrieve(invoice.id, {
+      expand: ['confirmation_secret'],
+    });
+    const confirmationSecret = confirmedInvoice.confirmation_secret?.client_secret || invoice.confirmation_secret?.client_secret;
 
     // If there is no confirmation secret, for example a $0 invoice from a 100%
     // discount, collect a payment method for future charges.
