@@ -71,7 +71,11 @@ val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
                 Text(title,fontFamily=Garamond,fontSize=if(compact) 26.sp else 32.sp,
                     lineHeight=if(compact) 28.sp else 34.sp)
             }
-            Image(painterResource(art),null,Modifier.size(if(compact) 66.dp else 96.dp))
+            when(art) {
+                R.drawable.vault_dial_favorites -> CompanionOwl(Modifier.size(88.dp),R.drawable.vault_home_owl_favorites)
+                R.drawable.vault_dial_journal -> CompanionOwl(Modifier.size(88.dp),R.drawable.vault_home_owl_journal)
+                else -> Image(painterResource(art),null,Modifier.size(if(compact) 66.dp else 96.dp))
+            }
         }
     }
 }

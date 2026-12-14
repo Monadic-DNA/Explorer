@@ -48,6 +48,8 @@ CREATE TABLE results (
   p_mlog REAL,                 -- for "P-value" sorting
   row TEXT NOT NULL            -- the existing saved-result JSON, unchanged
 );
+CREATE TABLE favorites (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
+CREATE TABLE journal (day INTEGER PRIMARY KEY, id INTEGER NOT NULL, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE INDEX results_trait ON results(trait COLLATE NOCASE);
 CREATE INDEX results_level ON results(risk_level);
 CREATE INDEX results_effect ON results(effect_rank DESC);
@@ -57,6 +59,12 @@ CREATE TABLE sync_state (record TEXT PRIMARY KEY, revision INTEGER NOT NULL, dir
 ```
 
 Keeping the full result JSON in `row` preserves the current result shape, so the scorer, reports and TSV export do not change.
+
+### Favorites and Discovery Journal
+
+These collections stay in the local encrypted vault. Each entry references a current match by study ID, trait name and accession so a reused catalog ID cannot silently point to a different trait. The journal stores one discovery per local day when Home loads it. If the daily selection changes, the latest one replaces that day's entry. Repeated matches on different days remain separate entries.
+
+The app clears both collections on a different DNA file, a replacement results import or local vault deletion. Running studies again with the same DNA preserves references. Sync excludes both tables.
 
 ### Core operations
 

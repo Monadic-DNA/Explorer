@@ -10,8 +10,11 @@ final class VaultDesignTests: XCTestCase {
         for name in ["brand_mark", "wordmark", "discover", "vault", "star"] {
             XCTAssertNotNil(UIImage(named:"vault_"+name), "Missing Vault artwork: \(name)")
         }
-        for name in ["browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
+        for name in ["favorites","journal","fitness","skin","mood","aging","browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
             XCTAssertNotNil(UIImage(named:"vault_dial_"+name), "Missing section artwork: \(name)")
+        }
+        for pose in ["","_morning","_afternoon","_blink","_favorites","_journal"] {
+            XCTAssertNotNil(UIImage(named:"vault_home_owl"+pose))
         }
         let renderer = ImageRenderer(content: VaultHero().padding().background(VaultStyle.canvas))
         renderer.proposedSize = ProposedViewSize(width:390, height:nil)

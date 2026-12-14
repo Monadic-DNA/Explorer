@@ -529,6 +529,19 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         if(storeHandle==null) json("total" to 0,"count" to 0,"rows" to JSONArray())
         else Core.obj("store_results_page",storeInput("topic" to topic,"filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit))
     }
+    var favoritesVersion by mutableIntStateOf(0)
+        private set
+
+    fun isFavorite(id:Int) = dataUnlocked && Core.call("store_favorite", storeInput("studyId" to id)) == true
+
+    fun setFavorite(id:Int, save:Boolean) {
+        if (!dataUnlocked) return
+        try {
+            Core.call("store_favorite",storeInput("studyId" to id,"save" to save))
+            favoritesVersion++
+        } catch (e:Exception) { error=e.message }
+    }
+
     fun resultFor(studyId: Int): JSONObject?=storeHandle?.let{Core.call("store_result",storeInput("studyId" to studyId)) as JSONObject?}
     fun analyze(study: JSONObject) = run("Analyzing on device") {
         require(dataUnlocked && metadata.optInt("count")>0) { "Unlock or import your DNA first." }

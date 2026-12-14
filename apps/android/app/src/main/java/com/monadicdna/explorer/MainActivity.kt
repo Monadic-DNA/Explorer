@@ -290,6 +290,12 @@ private fun reportedEffectLabel(record:JSONObject):String{
             }
             if(result!=null){
                 ResultCard(result,showTrait=false)
+                val favorite=remember(studyId,model.favoritesVersion,model.resultsVersion){model.isFavorite(studyId)}
+                OutlinedButton(onClick={model.setFavorite(studyId,!favorite)}) {
+                    Icon(if(favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,null,tint=Color(0xFF983853))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if(favorite) "Remove from Favorites" else "Add to Favorites")
+                }
                 if(!model.shareResultsWithLLM)Consent(model)
                 if(model.explainingStudyId==studyId){
                     ExplanationProgress(model.status)
@@ -414,7 +420,10 @@ private fun reportedEffectLabel(record:JSONObject):String{
     var topic by remember(initialTopic){mutableStateOf(initialTopic)}
     var filter by remember{mutableStateOf("")};var direction by remember{mutableStateOf("All")};var sort by remember{mutableStateOf("Catalog order")}
     // Pages come from the Rust session, which filters and sorts; only visible pages are held here.
-    val query = listOf(topic,filter,direction,sort,model.resultsVersion)
+    val journal = topic == "Journal"
+    val favorites = topic == "Favorites"
+    val art = collectionArt(topic)
+    val query = listOf(topic,filter,direction,sort,model.resultsVersion,if(favorites) model.favoritesVersion else 0)
     var rows by remember(query){mutableStateOf(emptyList<JSONObject>())}
     var total by remember(query){mutableIntStateOf(-1)}
     val sortKey=mapOf("Catalog order" to "catalog","Effect size" to "effect","P-value" to "pvalue")[sort]!!
@@ -427,39 +436,61 @@ private fun reportedEffectLabel(record:JSONObject):String{
     val hasDNA=model.metadata.optInt("count")>0
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        if(!model.dataUnlocked && model.dataVault.exists) SectionCover("Vault locked","Your matches",R.drawable.vault_dial_matches,compact=true)
-        else if(model.resultCount==0) SectionCover("Your DNA","0 saved study matches",R.drawable.vault_dial_matches,compact=true)
-        else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            Image(painterResource(R.drawable.vault_dial_matches),null,Modifier.size(40.dp))
-            Text("${model.resultCount.grouped()} saved study matches",style=MaterialTheme.typography.titleLarge)
+        if(art != null && model.dataUnlocked) {
+            SectionCover(if(journal || favorites) "My discoveries" else "Explore your traits",
+                if(journal) "Discovery Journal" else topic,art,compact=true)
+        } else {
+            if(!model.dataUnlocked && model.dataVault.exists) SectionCover("Vault locked","Your matches",R.drawable.vault_dial_matches,compact=true)
+            else if(model.resultCount==0) SectionCover("Your DNA","0 saved study matches",R.drawable.vault_dial_matches,compact=true)
+            else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Image(painterResource(R.drawable.vault_dial_matches),null,Modifier.size(40.dp))
+                Text("${model.resultCount.grouped()} saved study matches",style=MaterialTheme.typography.titleLarge)
+            }
+            Row(verticalAlignment=Alignment.CenterVertically){Button(onClick={model.runAll()},enabled=!model.busy&&hasDNA){Text("Run all studies")};Spacer(Modifier.width(8.dp));TextButton(onClick={export("monadic-results.tsv",model.exportResults())},enabled=model.resultCount>0){Text("Export")};TextButton(onClick=importResults){Text("Import")}}
+            // The version carries a build hash after the date; users need the date only.
+            model.catalogInfo?.let{Text("Research catalog ${it.optString("version").take(10)} • ${it.optInt("rows").grouped()} studies • bundled with this app",style=MaterialTheme.typography.bodySmall)}
         }
-        Row(verticalAlignment=Alignment.CenterVertically){Button(onClick={model.runAll()},enabled=!model.busy&&hasDNA){Text("Run all studies")};Spacer(Modifier.width(8.dp));TextButton(onClick={export("monadic-results.tsv",model.exportResults())},enabled=model.resultCount>0){Text("Export")};TextButton(onClick=importResults){Text("Import")}}
-        // The version carries a build hash after the date; users need the date only.
-        model.catalogInfo?.let{Text("Research catalog ${it.optString("version").take(10)} • ${it.optInt("rows").grouped()} studies • bundled with this app",style=MaterialTheme.typography.bodySmall)}
         if(model.resultCount==0){
             Text(when{!model.dataUnlocked->"Unlock your saved data to see saved matches.";!hasDNA->"Import a raw DNA file first. Then Run all studies compares it with the research catalog on this device.";else->"Choose Run all studies to compare your DNA with the research catalog bundled with this app. Matching runs on this device and takes under a minute."})
             if(!model.dataUnlocked && model.dataVault.exists) UnlockMatches(model)
             else if(!hasDNA)OutlinedButton(onClick=openVault){Text("Go to Vault")}
         } else {
             if(topic.isNotEmpty()) TextButton(onClick={topic=""}){Text("$topic   ×   Show all topics")}
-            OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("Filter saved traits")},modifier=Modifier.fillMaxWidth())
-            // A trailing fade tells the user the chip row scrolls.
-            Box{
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    listOf("All","Increased","Decreased").forEach{FilterChip(selected=direction==it,onClick={direction=it},label={Text(it)},border=vaultChipBorder())}
-                    // Sort chips say what they do, distinct from the direction filters.
-                    listOf("Catalog order","Effect size","P-value").forEach{FilterChip(selected=sort==it,onClick={sort=it},label={Text("Sort: ${it.lowercase()}")},border=vaultChipBorder())}
+            if(!journal) {
+                OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("Filter saved traits")},modifier=Modifier.fillMaxWidth())
+                // A trailing fade tells the user the chip row scrolls.
+                Box{
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf("All","Increased","Decreased").forEach{FilterChip(selected=direction==it,onClick={direction=it},label={Text(it)},border=vaultChipBorder())}
+                        // Sort chips say what they do, distinct from the direction filters.
+                        listOf("Catalog order","Effect size","P-value").forEach{FilterChip(selected=sort==it,onClick={sort=it},label={Text("Sort: ${it.lowercase()}")},border=vaultChipBorder())}
+                    }
+                    Box(Modifier.align(Alignment.CenterEnd).width(28.dp).height(40.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,MaterialTheme.colorScheme.background))))
                 }
-                Box(Modifier.align(Alignment.CenterEnd).width(28.dp).height(40.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,MaterialTheme.colorScheme.background))))
             }
-            if(total==0) Text("No saved matches fit these filters.",style=MaterialTheme.typography.bodyMedium)
-            else if(total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
+            if(total==0 && filter.isBlank() && direction=="All" && art!=null) {
+                if(!favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
+                Text(when {
+                    journal -> "Visit Home to add your daily discovery to this journal."
+                    favorites -> "Open a matched trait and tap Add to Favorites to save it here."
+                    else -> "No matches in this collection yet. Try another topic."
+                })
+            } else if(total==0) Text("No saved matches fit these filters.",style=MaterialTheme.typography.bodyMedium)
+            else if(!journal && total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=16.dp)){
                 // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
-                val grouped=rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
-                items(grouped,key={pair->pair.first.optInt("studyId")}){entry->
+                val grouped=if(journal || favorites) rows.map { it to 1 } else rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
+                items(grouped,key={pair->if(journal) pair.first.getLong("journalDay") else pair.first.optInt("studyId")}){entry->
                     val (result,variants)=entry
-                    ResultCard(result){model.loadStudy(result.optInt("studyId"))}
+                    if(journal) {
+                        val date=java.time.LocalDate.ofEpochDay(result.getLong("journalDay"))
+                        Text(date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)),
+                            style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(vertical=8.dp))
+                    }
+                    ResultCard(result){
+                        val id=result.getInt("studyId")
+                        if(art!=null) model.openTraitNotification(id) else model.loadStudy(id)
+                    }
                     if(variants>1)Text("+ ${variants-1} more ${if(variants==2)"variant" else "variants"} for this trait",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(rows.size<total) item {

@@ -1,5 +1,7 @@
 package com.monadicdna.explorer
 
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -19,12 +21,23 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
+private val personal = listOf(
+    Triple("Favorites", R.drawable.vault_dial_favorites, rose),
+    Triple("Journal", R.drawable.vault_dial_journal, lilac)
+)
+
 private val topics = listOf(
     Triple("Nutrition", R.drawable.vault_home_nutrition, sage),
     Triple("Sleep", R.drawable.vault_home_sleep, lilac),
     Triple("Mind", R.drawable.vault_home_mind, peach),
-    Triple("Appearance", R.drawable.vault_home_appearance, rose)
+    Triple("Appearance", R.drawable.vault_home_appearance, rose),
+    Triple("Fitness", R.drawable.vault_dial_fitness, sage),
+    Triple("Skin", R.drawable.vault_dial_skin, peach),
+    Triple("Mood", R.drawable.vault_dial_mood, Color(0xFFFBEACF)),
+    Triple("Aging", R.drawable.vault_dial_aging, lilac)
 )
+
+internal fun collectionArt(topic:String) = (personal + topics).firstOrNull { it.first == topic }?.second
 
 @Composable internal fun DiscoveryHome(model: ExplorerModel, matches: (String)->Unit, chat: ()->Unit) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -63,29 +76,67 @@ private val topics = listOf(
                 open(daily.getInt("studyId"))
             }
         }
+        CollectionGrid(personal, largeText, matches)
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Explore your traits",Modifier.weight(1f),fontFamily=Garamond,fontSize=27.sp,lineHeight=30.sp,color=plum)
             TextButton(onClick={matches("")}){Text("View all  ↗")}
         }
-        BoxWithConstraints {
-            val columns = if(largeText || maxWidth < 330.dp) 1 else 2
-            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                for(pair in topics.chunked(columns)) Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    for((name,image,background) in pair) {
-                        Surface(onClick={matches(name)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(18.dp),color=background,contentColor=plum) {
-                            Row(Modifier.heightIn(min=80.dp).padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Text(name,Modifier.weight(1f),fontFamily=Garamond,fontSize=20.sp,lineHeight=23.sp)
-                                Image(painterResource(image),null,Modifier.size(if(columns==2) 46.dp else 54.dp))
-                            }
+        CollectionGrid(topics, largeText, matches)
+        OutlinedButton(onClick=chat,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),border=BorderStroke(1.dp,plum)){
+            Text("✧   Ask about my DNA",Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Bold)
+            Text("→",fontSize=21.sp)
+        }
+    }
+}
+
+@Composable private fun CollectionGrid(entries:List<Triple<String, Int, Color>>,largeText:Boolean,matches:(String)->Unit) {
+    BoxWithConstraints {
+        val columns = if(largeText || maxWidth < 330.dp) 1 else 2
+        Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            for(pair in entries.chunked(columns)) Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                for((name,image,background) in pair) {
+                    Surface(onClick={matches(name)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(18.dp),color=background,contentColor=plum) {
+                        Row(Modifier.heightIn(min=80.dp).padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(name,Modifier.weight(1f),fontFamily=Garamond,fontSize=20.sp,lineHeight=23.sp)
+                            Image(painterResource(image),null,Modifier.size(if(columns==2) 46.dp else 54.dp))
                         }
                     }
                 }
             }
         }
-        OutlinedButton(onClick=chat,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),border=BorderStroke(1.dp,plum)){
-            Text("✧   Ask about my DNA",Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Bold)
-            Text("→",fontSize=21.sp)
+    }
+}
+
+@Composable internal fun CompanionOwl(modifier:Modifier = Modifier, holding:Int? = null) {
+    var hour by remember { mutableIntStateOf(LocalDateTime.now().hour) }
+    var blink by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            hour = LocalDateTime.now().hour
         }
+    }
+    val daylight = hour in 5..17
+    LaunchedEffect(daylight) {
+        while (daylight && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            delay(4800)
+            blink = true
+            delay(160)
+            blink = false
+        }
+    }
+    val pose = when {
+        !daylight -> R.drawable.vault_home_owl
+        blink -> R.drawable.vault_home_owl_blink
+        hour < 12 -> R.drawable.vault_home_owl_morning
+        else -> R.drawable.vault_home_owl_afternoon
+    }
+    val lift = rememberInfiniteTransition(label="Owl").animateFloat(
+        initialValue=0f, targetValue=3f,
+        animationSpec=infiniteRepeatable(tween(2300), RepeatMode.Reverse), label="Breathing")
+    Box(modifier.graphicsLayer { translationY = -lift.value.dp.toPx() }) {
+        Image(painterResource(pose),null,Modifier.fillMaxSize())
+        if(holding!=null) Image(painterResource(holding),null,Modifier.matchParentSize())
     }
 }
 
@@ -100,7 +151,7 @@ private val topics = listOf(
     Surface(shape=RoundedCornerShape(26.dp),color=plum,contentColor=ivory) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start=18.dp,end=8.dp,top=20.dp,bottom=20.dp)) {
             val art = if(largeText) 76.dp else maxWidth * 0.46f
-            Image(painterResource(R.drawable.vault_home_owl),null,
+            CompanionOwl(
                 Modifier.align(if(largeText) Alignment.TopEnd else Alignment.CenterEnd).size(art))
             Column(Modifier.padding(end=if(largeText) 10.dp else art),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(label,color=gold,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,

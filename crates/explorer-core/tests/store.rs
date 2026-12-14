@@ -304,5 +304,52 @@ fn daily_discovery_tracks_the_notification_and_filters_saved_topics() {
     assert_eq!(page["total"],2);
     assert_eq!(ids(&page),vec![3]);
     assert_eq!(call("store_results_page",json!({"store":store,"topic":"Mind"})).unwrap()["total"],0);
+    let study = json!({"store":store,"studyId":1});
+    assert_eq!(call("store_favorite",study.clone()).unwrap(),false);
+    for save in [true,true,false] {
+        call("store_favorite",json!({"store":store,"studyId":1,"save":save})).unwrap();
+        assert_eq!(call("store_favorite",study.clone()).unwrap(),save);
+        let favorites=call("store_results_page",json!({"store":store,"topic":"Favorites"})).unwrap();
+        assert_eq!(favorites["total"],if save {1} else {0});
+    }
+    assert!(call("store_favorite",json!({"store":store,"studyId":999,"save":true})).is_err());
+    call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
+    call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
+    let journal=call("store_results_page",json!({"store":store,"topic":"Journal"})).unwrap();
+    assert_eq!(ids(&journal),vec![1,1,3]);
+    assert_eq!(journal["rows"][0]["journalDay"],8);
+    assert_eq!(journal["rows"][1]["journalDay"],7);
+    for topic in ["Fitness","Skin","Mood","Aging"] {
+        assert_eq!(call("store_results_page",json!({"store":store,"topic":topic})).unwrap()["total"],0);
+    }
+    store_close(store);
+}
+
+#[test]
+fn collections_follow_the_current_dna_and_catalog() {
+    let dir = temp("collections");
+    let store = open(&dir, 5);
+    let path = dir.join("topics.zst");
+    let data = catalog("topics").replace("Heart rate","Walking pace and lifespan")
+        .replace("Glucose Levels","Skin pigmentation imaging").replace("Heart failure","Positive affect");
+    std::fs::write(&path, ruzstd::encoding::compress_to_vec(data.as_bytes(), ruzstd::encoding::CompressionLevel::Fastest)).unwrap();
+    let page = |topic: &str| call("store_results_page", json!({"store":store,"topic":topic})).unwrap();
+    let import = |dna: &str| {
+        ok(store_import_genotype(store, dna.as_bytes().to_vec(), "genome.txt".into()));
+        run_all(store, path.to_str().unwrap());
+    };
+    import(DNA);
+    for (topic, id) in [("Fitness",1),("Aging",1),("Skin",2),("Mood",3)] {
+        assert_eq!(ids(&page(topic)),vec![id]);
+    }
+    call("store_favorite",json!({"store":store,"studyId":2,"save":true})).unwrap();
+    call("store_daily_discovery",json!({"store":store,"day":42,"todayId":2})).unwrap();
+    import(DNA);
+    assert_eq!(ids(&page("Favorites")),vec![2]);
+    assert_eq!(ids(&page("Journal")),vec![2]);
+    import(OTHER_DNA);
+    assert_eq!(ids(&page("Skin")),vec![2]);
+    assert!(ids(&page("Favorites")).is_empty());
+    assert!(ids(&page("Journal")).is_empty());
     store_close(store);
 }

@@ -633,7 +633,13 @@ struct StudyView:View{
         Section{IllustratedLabel(title:record.text("disease_trait"),art:"browse")}.listRowBackground(Color.clear)
         let match = store.resultFor(record.id)
         if let result=match{
-            Section{ResultView(record:result,showTrait:false)}
+            Section {
+                ResultView(record:result,showTrait:false)
+                let saved = store.isFavorite(record.id)
+                Button { store.setFavorite(record.id,save:!saved) } label: {
+                    Label(saved ? "Remove from Favorites" : "Add to Favorites",systemImage:saved ? "heart.fill" : "heart")
+                }.tint(Color(red:0.60,green:0.22,blue:0.33))
+            }
             Section{
                 if !store.shareResultsWithLLM{ProviderConsent()}
                 if store.explainingStudyId == record.id {
@@ -743,6 +749,10 @@ struct ResultView:View {
     }
 }
 
+private extension Record {
+    var journalDay:Int { raw["journalDay"] as? Int ?? 0 }
+}
+
 struct ResultsView:View{
     @EnvironmentObject var store:ExplorerStore
     var export:(String,String)->Void
@@ -757,8 +767,11 @@ struct ResultsView:View{
     @State private var rows:[Record]=[]
     @State private var total = -1
     private var sortKey:String{["Catalog order":"catalog","Effect size":"effect","P-value":"pvalue"][sort] ?? "catalog"}
-    private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)" }
+    private var journal:Bool { topic == "Journal" }
+    private var favorites:Bool { topic == "Favorites" }
+    private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)|\(favorites ? store.favoritesVersion : 0)" }
     private var groupedRows:[(Record,Int)] {
+        if favorites { return rows.map { ($0,1) } }
         var counts = Dictionary(grouping:rows,by:{$0.text("traitName")}).mapValues { $0.count }
         return rows.compactMap { record in
             counts.removeValue(forKey:record.text("traitName")).map { (record,$0) }
@@ -771,37 +784,71 @@ struct ResultsView:View{
         rows.append(contentsOf:page.rows)
         total=page.total
     }
+    private func matchButton(_ record:Record) -> some View {
+        Button {
+            if topic.isEmpty { store.loadStudy(record.id) }
+            else { store.openTraitNotification(record.id) }
+        } label: { ResultView(record:record) }
+        .buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var entries:some View {
+        if journal {
+            ForEach(rows,id:\.journalDay) { record in
+                let today = Date()
+                let offset = record.journalDay - store.traitNotifications.ordinal(today)
+                if let date = Calendar.current.date(byAdding:.day,value:offset,to:today) {
+                    Text(date,format:.dateTime.year().month(.wide).day()).font(.headline)
+                }
+                matchButton(record)
+            }
+        } else {
+            ForEach(groupedRows,id:\.0.id) { record,variants in
+                matchButton(record)
+                if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
+            }
+        }
+    }
+
     var body:some View{List{
         Section{
-            if store.vaultExists && !store.dataUnlocked {
-                SectionCover(label:"Vault locked",title:"Your matches",art:"matches",compact:true)
-                Button("Unlock saved data",action:store.unlockSavedData).disabled(store.busy)
+            if !topic.isEmpty && store.dataUnlocked {
+                SectionCover(label:journal || favorites ? "My discoveries" : "Explore your traits",
+                             title:journal ? "Discovery Journal" : topic,art:collectionImage(topic),compact:true)
             } else {
-                IllustratedLabel(title:"\(store.resultCount.formatted()) saved study matches",art:"matches")
+                if store.vaultExists && !store.dataUnlocked {
+                    SectionCover(label:"Vault locked",title:"Your matches",art:"matches",compact:true)
+                    Button("Unlock saved data",action:store.unlockSavedData).disabled(store.busy)
+                } else {
+                    IllustratedLabel(title:"\(store.resultCount.formatted()) saved study matches",art:"matches")
+                }
+                Button("Run all studies",action:store.runAll).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy||store.variantCount==0)
+                Button("Export results as TSV"){do{export("monadic-results.tsv",try store.exportResults())}catch{store.error=error.localizedDescription}}.disabled(store.resultCount==0)
+                Button("Import saved results",action:importResults)
+                // The version carries a build hash after the date; users need the date only.
+                if let info=store.catalogInfo{Text("Research catalog \(String((info["version"] as? String ?? "").prefix(10))) • \((info["rows"] as? Int ?? 0).formatted()) studies • bundled with this app").font(.footnote)}
             }
-            Button("Run all studies",action:store.runAll).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy||store.variantCount==0)
-            Button("Export results as TSV"){do{export("monadic-results.tsv",try store.exportResults())}catch{store.error=error.localizedDescription}}.disabled(store.resultCount==0)
-            Button("Import saved results",action:importResults)
-            // The version carries a build hash after the date; users need the date only.
-            if let info=store.catalogInfo{Text("Research catalog \(String((info["version"] as? String ?? "").prefix(10))) • \((info["rows"] as? Int ?? 0).formatted()) studies • bundled with this app").font(.footnote)}
             if store.resultCount==0 {
                 Text(!store.dataUnlocked ? "Unlock your saved data to see saved matches." : store.variantCount==0 ? "Add your DNA file on Home first. Then Run all studies compares it with the research catalog on this device." : "Choose Run all studies to compare your DNA with the research catalog bundled with this app. Matching runs on this device and takes under a minute.").foregroundStyle(.secondary)
             } else {
                 if !topic.isEmpty {
                     Button { topicCleared=true } label: { Label("\(topic)  ·  Show all topics",systemImage:"xmark.circle") }
                 }
-                TextField("Filter saved traits",text:$filter)
-                Picker("Direction",selection:$direction){ForEach(["All","Increased","Decreased"],id:\.self){Text($0)}}.pickerStyle(.segmented)
-                Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
-                if total == 0 {Text("No saved matches fit these filters.").font(.footnote)}
-                else if total > 0 && total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
+                if !journal {
+                    TextField("Filter saved traits",text:$filter)
+                    Picker("Direction",selection:$direction){ForEach(["All","Increased","Decreased"],id:\.self){Text($0)}}.pickerStyle(.segmented)
+                    Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
+                }
+                if total == 0 && filter.isEmpty && direction=="All" && !topic.isEmpty {
+                    if !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
+                    Text(journal ? "Visit Home to add your daily discovery to this journal." :
+                         favorites ? "Open a matched trait and tap Add to Favorites to save it here." :
+                         "No matches in this collection yet. Try another topic.")
+                } else if total == 0 {Text("No saved matches fit these filters.").font(.footnote)}
+                else if !journal && total > 0 && total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
             }
         }
-        // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
-        ForEach(groupedRows,id:\.0.id){record,variants in
-            Button{store.loadStudy(record.id)}label:{ResultView(record:record)}.buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparator(.hidden)
-            if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
-        }
+        if store.dataUnlocked { entries }
         if rows.count < total {
             ProgressView().task(id:rows.count){await load(reset:false)}
         }

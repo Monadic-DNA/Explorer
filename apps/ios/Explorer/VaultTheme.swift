@@ -63,7 +63,12 @@ struct SectionCover: View {
                 Text(title).font(VaultStyle.heading(compact ? 26 : 32)).fixedSize(horizontal:false,vertical:true)
             }
             Spacer(minLength:0)
-            Image("vault_dial_" + art).resizable().scaledToFit().frame(width:compact ? 66 : 96).accessibilityHidden(true)
+            if art == "vault_dial_journal" || art == "vault_dial_favorites" {
+                CompanionOwl(holding:art == "vault_dial_journal" ? "journal" : "favorites").frame(width:88)
+            } else {
+                Image(art.hasPrefix("vault_") ? art : "vault_dial_" + art).resizable().scaledToFit()
+                    .frame(width:compact ? 66 : 96).accessibilityHidden(true)
+            }
         }
         .padding(.vertical,12).padding(.leading,20).padding(.trailing,14)
         .foregroundStyle(VaultStyle.canvas).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:compact ? 20 : 26))

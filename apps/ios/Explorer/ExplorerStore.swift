@@ -497,6 +497,18 @@ import UIKit
         let page=try await Task.detached{try Core.object("store_results_page",input)}.value
         return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0)
     }
+    @Published private(set) var favoritesVersion = 0
+    func isFavorite(_ id:Int) -> Bool {
+        guard dataUnlocked else { return false }
+        return (try? Core.call("store_favorite",storeInput(["studyId":id])) as? Bool) ?? false
+    }
+    func setFavorite(_ id:Int, save:Bool) {
+        guard dataUnlocked else { return }
+        do {
+            _ = try Core.call("store_favorite",storeInput(["studyId":id,"save":save]))
+            favoritesVersion += 1
+        } catch { self.error = error.localizedDescription }
+    }
     func resultFor(_ studyId:Int)->Record?{guard let input=try? storeInput(["studyId":studyId]) else{return nil};return (try? Core.call("store_result",input) as? [String:Any]).map(Record.init)}
     func analyze(_ record:Record){work("Matching DNA on device"){
         guard self.dataUnlocked && self.variantCount>0 else{throw Core.Failure(message:"Unlock or import your DNA first")}

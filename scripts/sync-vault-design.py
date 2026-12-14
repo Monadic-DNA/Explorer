@@ -16,7 +16,7 @@ for source in sorted((SOURCE / 'art').glob('*.svg')):
     name = 'vault_' + source.stem.replace('-', '_')
     android = ANDROID / 'drawable-nodpi' / (name+'.png')
     android.parent.mkdir(parents=True, exist_ok=True)
-    width = 640 if name == 'vault_home_owl' else 360 if name.startswith('vault_dial_') else 216 if name.startswith('vault_home_') else 1000
+    width = 640 if name.startswith('vault_home_owl') else 360 if name.startswith('vault_dial_') else 216 if name.startswith('vault_home_') else 1000
     subprocess.run(['inkscape', str(source), f'--export-width={width}', '--export-filename='+str(android)], check=True, capture_output=True)
     asset = ASSETS / (name+'.imageset')
     asset.mkdir(exist_ok=True)
