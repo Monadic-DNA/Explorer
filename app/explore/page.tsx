@@ -67,8 +67,8 @@ export default function ExplorePage() {
   const chatQuestion = "I just ran a quick preview on my raw DNA file. Which of these results should I pay attention to first, and what caveats matter?";
   const chatHref = `/dna-chat?q=${encodeURIComponent(chatQuestion)}`;
   const previewInsight = useMemo(
-    () => (hasResults ? buildPreviewInsight(savedResults) : null),
-    [hasResults, savedResults]
+    () => (isQuickPreview ? buildPreviewInsight(savedResults) : null),
+    [isQuickPreview, savedResults]
   );
 
   const stats = useMemo(() => {
@@ -101,10 +101,10 @@ export default function ExplorePage() {
   }, [savedResults, hasResults]);
 
   const previewStarterResults = useMemo(() => {
-    if (!hasResults) return [];
+    if (!isQuickPreview) return [];
 
     return selectAhaPreviewResults(savedResults, 4);
-  }, [hasResults, savedResults]);
+  }, [isQuickPreview, savedResults]);
 
   const healthMatches = useMemo(() => {
     if (!hasResults || !customization || !stats) return [];
