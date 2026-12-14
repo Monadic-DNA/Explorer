@@ -3,17 +3,23 @@ import SwiftUI
 @testable import Explorer
 
 final class VaultDesignTests: XCTestCase {
+    @MainActor func testDiscoveryPostcard() throws {
+        let image=try XCTUnwrap(DiscoveryPostcard.render(card:["caption":"A discovery"],theme:"Berry",qr:true))
+        XCTAssertEqual(image.cgImage?.width,1080)
+        XCTAssertEqual(image.cgImage?.height,1350)
+    }
+
     @MainActor func testBundledVaultDesignAndRenderings() throws {
         for name in ["SpaceGrotesk-Light", "SpaceGrotesk-Regular", "SpaceGrotesk-Bold", "EBGaramond-Medium"] {
             XCTAssertNotNil(UIFont(name:name, size:17), "Missing Vault font: \(name)")
         }
-        for name in ["brand_mark", "wordmark", "discover", "vault", "star"] {
+        for name in ["share_qr", "brand_mark", "wordmark", "discover", "vault", "star"] {
             XCTAssertNotNil(UIImage(named:"vault_"+name), "Missing Vault artwork: \(name)")
         }
-        for name in ["favorites","journal","fitness","skin","mood","aging","browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
+        for name in ["coffee","favorites","journal","fitness","skin","mood","aging","browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
             XCTAssertNotNil(UIImage(named:"vault_dial_"+name), "Missing section artwork: \(name)")
         }
-        for pose in ["","_morning","_afternoon","_blink","_favorites","_journal"] {
+        for pose in ["","_morning","_afternoon","_blink","_favorites","_journal","_letter","_peek"] {
             XCTAssertNotNil(UIImage(named:"vault_home_owl"+pose))
         }
         let renderer = ImageRenderer(content: VaultHero().padding().background(VaultStyle.canvas))

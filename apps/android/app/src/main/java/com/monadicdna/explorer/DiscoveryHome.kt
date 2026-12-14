@@ -37,7 +37,7 @@ private val topics = listOf(
     Triple("Aging", R.drawable.vault_dial_aging, lilac)
 )
 
-internal fun collectionArt(topic:String) = (personal + topics).firstOrNull { it.first == topic }?.second
+internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable.vault_home_owl_letter else (personal + topics).firstOrNull { it.first == topic }?.second
 
 @Composable internal fun DiscoveryHome(model: ExplorerModel, matches: (String)->Unit, chat: ()->Unit) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -77,6 +77,17 @@ internal fun collectionArt(topic:String) = (personal + topics).firstOrNull { it.
             }
         }
         CollectionGrid(personal, largeText, matches)
+        Surface(onClick={matches("Weekly digest")},shape=RoundedCornerShape(18.dp),color=plum,contentColor=ivory) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                CompanionOwl(Modifier.size(64.dp),R.drawable.vault_home_owl_letter)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Weekly digest",fontFamily=Garamond,fontSize=23.sp)
+                    Text("New picks every Sunday",style=MaterialTheme.typography.bodySmall,color=gold)
+                }
+                Text("→",fontSize=22.sp)
+            }
+        }
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Explore your traits",Modifier.weight(1f),fontFamily=Garamond,fontSize=27.sp,lineHeight=30.sp,color=plum)
             TextButton(onClick={matches("")}){Text("View all  ↗")}

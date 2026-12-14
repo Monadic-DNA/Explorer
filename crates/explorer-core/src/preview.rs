@@ -269,3 +269,140 @@ fn card_uses_trait_first_and_respects_uncertain_effects() {
     assert!(!text(&card, "headline").contains("higher"));
     assert_eq!(card_category(&json!({"traitName":"Unknown"})), "other");
 }
+
+/// Only fixed copy leaves this function. The optional exact trait label is
+/// controlled separately in the native preview, never inferred from a genotype.
+pub fn discovery_caption(name: &str) -> &'static str {
+    let name = name.to_lowercase();
+    let words = name.split(|c: char| !c.is_alphabetic()).collect::<Vec<_>>();
+    let has = |terms: &[&str]| terms.iter().any(|term| words.contains(term));
+    if has(&["coffee", "caffeine"]) {
+        "I went looking for clues about my morning coffee in my DNA."
+    } else if has(&["chronotype", "morningness", "eveningness"]) {
+        "Early bird or night owl? I took that question to my DNA."
+    } else if has(&["sleep", "napping", "nap"]) {
+        "I found a little bedtime reading in my DNA."
+    } else if has(&["freckles", "freckling"]) {
+        "My latest DNA rabbit hole? The science of freckles."
+    } else if has(&["taste", "bitter", "sweetness", "cilantro"]) {
+        "What shapes my taste buds? I found a clue in my DNA."
+    } else if has(&["hair"]) && has(&["color", "colour", "curl", "texture"]) {
+        "Today I went looking for the story behind my hair in my DNA."
+    } else if has(&["walking", "exercise", "fitness"]) {
+        "My latest DNA detour took me into the science of movement."
+    } else if has(&["music", "musical", "rhythm"]) {
+        "I followed the beat all the way to my DNA."
+    } else if has(&["eye"]) && has(&["color", "colour"]) {
+        "I took a closer look at the genetics of eye color."
+    } else {
+        "I opened my DNA results and found a new question to explore."
+    }
+}
+
+/// Build a new allowlisted payload rather than passing a result to the image renderer.
+pub fn discovery_card(input: &Value) -> Value {
+    let r = &input["result"];
+    let name = text(r, "traitName").split_whitespace().collect::<Vec<_>>().join(" ");
+    let format = text(input, "format");
+    let personal = matches!(format, "My discovery" | "The science") && input["consent"] == true;
+    let lower = name.to_lowercase();
+    let coffee = lower.split_whitespace().any(|word| matches!(word,"coffee" | "caffeine"));
+    let mut card = json!({"caption":discovery_caption(&name),"art":if coffee {"dial_coffee"} else {"dial_traits"}});
+    if !personal {
+        if format == "Just for fun" && input["includeName"] == true {
+            card["title"] = json!(name);
+        }
+        return card;
+    }
+    let detail = trait_card(input);
+    let art = match text(&detail, "category") {
+        _ if coffee => "dial_coffee",
+        _ if lower.contains("sleep") || lower.contains("chronotype") => "home_sleep",
+        "sleep_energy" => "home_sleep",
+        "nutrition" => "home_nutrition",
+        "appearance" => "home_appearance",
+        "brain_behavior" => "home_mind",
+        "body_composition" => "dial_fitness",
+        "cardiometabolic" => "dial_health",
+        "immune" => "dial_skin",
+        "reproductive" => "dial_you",
+        _ => "dial_matches",
+    };
+    let beta = text(r,"effectType").eq_ignore_ascii_case("beta");
+    let known = input["uncertain"] != true && (beta || text(r,"effectType").eq_ignore_ascii_case("OR"));
+    let measured = match lower.as_str() {
+        "coffee intake" | "coffee consumption" | "coffee intake (cups per day)" => Some(("higher","lower","coffee intake")),
+        "caffeine intake" | "caffeine consumption" => Some(("higher","lower","caffeine intake")),
+        "sleep duration" | "sleep duration (hours)" => Some(("longer","shorter","sleep")),
+        "walking pace" => Some(("faster","slower","walking pace")),
+        "grip strength" => Some(("stronger","weaker","grip strength")),
+        _ => None,
+    };
+    let direction = text(r,"riskLevel");
+    let finding = match (known, direction) {
+        (true,"increased" | "decreased") if beta && measured.is_some() => {
+            let (higher,lower,trait_name) = measured.unwrap();
+            let adjective = if direction == "increased" {higher} else {lower};
+            format!("I carry a variant linked to {adjective} {trait_name} in this study.")
+        }
+        (true,"increased" | "decreased") => format!("My DNA matches a variant {}.", text(&detail,"headline").to_lowercase()),
+        (true,"neutral") => "My result is close to the study reference for this variant.".to_string(),
+        _ => "My DNA matches a variant in this study. The direction of its effect is unclear.".to_string(),
+    };
+    let fact = if coffee {
+        "A cup of decaf still counts as coffee. Counting cups and measuring caffeine answer different questions."
+    } else if lower.contains("sleep") || lower.contains("chronotype") {
+        "Two people can both sleep eight hours and have very different body clocks. Timing and duration are separate traits."
+    } else if lower.contains("walking pace") {
+        "People walking at the same speed can take different numbers of steps. Stride length matters too."
+    } else if lower.contains("grip strength") {
+        "Researchers can measure grip in each hand separately and compare the two results."
+    } else if !known {
+        "A study can link a variant to a trait without showing that it causes the trait."
+    } else if beta {
+        "The study scale can use standardized units, so a change of one unit may differ from a lab measurement."
+    } else {
+        "An odds ratio compares two groups. It can’t tell me my personal probability."
+    };
+    card = json!({"title":name,"caption":finding,"fact":fact,"art":art});
+    if format == "The science" {
+        let mut stats = Vec::new();
+        let accession = text(r,"gwasId").trim();
+        if accession.strip_prefix("GCST").is_some_and(|v| (1..=14).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())) {
+            stats.push(accession.to_string());
+        } else {
+            stats.push("Study ID unavailable".into());
+        }
+        if known {
+            if let Some(n) = text(r,"effectSize").trim().parse::<f64>().ok().filter(|n| n.is_finite() && (beta || *n > 0.0)) {
+                stats.push(format!("{} {n} per allele", if beta {"β"} else {"OR"}));
+            }
+        }
+        let raw = text(r,"pValue").trim();
+        if let Some(p) = crate::quality::p_value(raw).filter(|p| *p > 0.0 && *p <= 1.0) {
+            stats.push(format!("p {} {p:.2e}", if raw.starts_with('<') {"<"} else {"="}));
+        }
+        card["science"] = json!(stats.join("  ·  "));
+        card["evidence"] = detail["evidence"].clone();
+    }
+    card
+}
+
+#[test]
+fn postcard_disclosure_is_explicit_and_limited() {
+    let mut input=json!({"format":"The science","result":{"traitName":"Coffee intake","effectType":"beta",
+        "effectSize":"0.12","riskLevel":"increased","gwasId":"GCST123","pValue":"1E-9","matchedSnp":"PRIVATE","userGenotype":"PRIVATE"}});
+    assert!(discovery_card(&input)["title"].is_null());
+    input["consent"]=json!(true);
+    let card=discovery_card(&input);
+    assert!(!card.to_string().contains("PRIVATE"));
+    assert!(text(&card,"science").contains("GCST123"));
+    assert!(text(&card,"science").contains("0.12"));
+    assert!(text(&card,"caption").contains("higher coffee intake"));
+    input["uncertain"]=json!(true);
+    assert!(!text(&discovery_card(&input),"science").contains("0.12"));
+    input["format"]=json!("My discovery");
+    assert!(discovery_card(&input)["science"].is_null());
+    input["format"]=json!("Just for fun");
+    assert!(discovery_card(&input)["title"].is_null());
+}

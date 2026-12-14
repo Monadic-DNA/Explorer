@@ -102,6 +102,8 @@ pub fn dispatch(operation: &str, input: Value) -> Result<Value, String> {
         "profile_schema" => Ok(reports::profile_schema()),
         "parse_profile" => reports::parse_profile(&input),
         "preview_category" => Ok(preview::classify(&input)),
+        "discovery_caption" => Ok(json!(preview::discovery_caption(text(&input, "traitName")))),
+        "discovery_card" => Ok(preview::discovery_card(&input)),
         "trait_card" => Ok(preview::trait_card(&input)),
         "preview_select" => Ok(preview::select(&input)),
         "preview_insight" => Ok(preview::insight(&input)),

@@ -97,6 +97,18 @@ struct DiscoveryHome: View {
             }
         }
         collectionGrid([("Favorites",VaultStyle.rose),("Journal",VaultStyle.lavender)])
+        Button { results("Weekly digest") } label: {
+            HStack(spacing:12) {
+                CompanionOwl(holding:"letter").frame(width:64)
+                VStack(alignment:.leading) {
+                    Text("Weekly digest").font(VaultStyle.heading(23))
+                    Text("New picks every Sunday").font(.footnote).foregroundStyle(VaultStyle.gold)
+                }
+                Spacer()
+                Image(systemName:"arrow.right")
+            }.padding(.horizontal,14).padding(.vertical,6)
+                .foregroundStyle(VaultStyle.canvas).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:18))
+        }.buttonStyle(.plain)
         HStack {
             Text("Explore your traits").font(.custom("EBGaramond-Medium",size:27,relativeTo:.title2)).foregroundStyle(VaultStyle.ink)
             Spacer()
@@ -138,5 +150,146 @@ struct VaultHero: View {
                 .accessibilityHidden(true)
         }.padding(.vertical,20).padding(.leading,18).padding(.trailing,8)
             .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:26))
+    }
+}
+
+struct DiscoveryShare: View {
+    let result:Record
+    let uncertain:Bool
+    @State private var preview = false
+
+    var body:some View {
+        Button { preview=true } label: {
+            Label("Share discovery card",systemImage:"square.and.arrow.up")
+        }
+        .sheet(isPresented:$preview) {
+            DiscoverySharePreview(result:result,uncertain:uncertain)
+        }
+    }
+}
+
+private struct DiscoverySharePreview: View {
+    let result:Record
+    let uncertain:Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var format="My discovery"
+    @State private var theme="Plum"
+    @State private var consent=false
+    @State private var qr=false
+
+    private var card:[String:String]? {
+        let input:[String:Any]=["result":result.raw,"uncertain":uncertain,"format":format,"includeName":consent,"consent":consent]
+        return try? Core.call("discovery_card",input) as? [String:String]
+    }
+    private var permission:String {
+        switch format {
+        case "Just for fun": return "Include trait name"
+        case "The science": return "Include my trait, finding and study details"
+        default: return "Include my trait and personal finding"
+        }
+    }
+
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    Picker("Format",selection:Binding(get:{format},set:{value in
+                        if value != format { consent=false;format=value }
+                    })) {
+                        ForEach(["My discovery","The science","Just for fun"],id:\.self){Text($0)}
+                    }.pickerStyle(.segmented)
+                    if let card, let bitmap = DiscoveryPostcard.render(card:card,theme:theme,qr:qr) {
+                        let image=Image(uiImage:bitmap)
+                        image.resizable().scaledToFit().frame(maxHeight:360).frame(maxWidth:.infinity)
+                            .accessibilityLabel(["title","caption","fact","evidence","science"].compactMap{card[$0]}.joined(separator:" "))
+                        Picker("Theme",selection:$theme) {
+                            ForEach(["Plum","Forest","Berry"],id:\.self){Text($0)}
+                        }.pickerStyle(.segmented)
+                        Toggle(permission,isOn:$consent)
+                        Toggle("Add QR code for monadicdna.com",isOn:$qr)
+                        if format == "Just for fun" || consent {
+                            Text("Only this image is shared. Review it for personal details.").font(.footnote)
+                            ShareLink(item:image,preview:SharePreview("My DNA discovery",image:image)) {
+                                Label("Share image",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity)
+                            }.buttonStyle(.borderedProminent)
+                        } else {
+                            Text("Showing a playful preview until you opt in.").font(.footnote)
+                        }
+                    } else {
+                        Text("Couldn’t create the card. Please try again.")
+                    }
+                }.padding()
+            }.navigationTitle("Preview your card").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel"){dismiss()} } }
+        }
+    }
+}
+
+struct DiscoveryPostcard: View {
+    let card:[String:String]
+    let theme:String
+    let qr:Bool
+    private var ink:Color {
+        switch theme {
+        case "Forest": return Color(red:0.09,green:0.29,blue:0.25)
+        case "Berry": return Color(red:0.47,green:0.15,blue:0.28)
+        default: return VaultStyle.ink
+        }
+    }
+
+    @MainActor static func render(card:[String:String],theme:String,qr:Bool) -> UIImage? {
+        let renderer=ImageRenderer(content:DiscoveryPostcard(card:card,theme:theme,qr:qr))
+        renderer.scale=3
+        return renderer.uiImage
+    }
+
+    private func line(_ text:String,_ y:CGFloat,_ size:CGFloat,_ font:String="SpaceGrotesk-Regular",_ lines:Int=1) -> some View {
+        Text(verbatim:text).font(.custom(font,fixedSize:size)).lineLimit(lines).minimumScaleFactor(0.85)
+            .frame(width:316,height:size*1.3*CGFloat(lines)).position(x:180,y:y)
+    }
+
+    private var footer:some View {
+        HStack(spacing:12) {
+            ZStack {
+                Circle().fill(ink).frame(width:34,height:34)
+                Image("vault_brand_mark").resizable().frame(width:24,height:24)
+            }
+            VStack(spacing:2) {
+                Text("Monadic DNA").font(.custom("SpaceGrotesk-Bold",fixedSize:17))
+                Text(verbatim:"monadicdna.com").font(.custom("SpaceGrotesk-Regular",fixedSize:12))
+            }
+            if qr {
+                Image("vault_share_qr").resizable().interpolation(.none).frame(width:66,height:66)
+            }
+        }.position(x:180,y:411)
+    }
+
+    var body:some View {
+        let science=card["science"] != nil
+        let bold="SpaceGrotesk-Bold"
+        let serif="EBGaramond-Medium"
+        ZStack(alignment:.top) {
+            VaultStyle.canvas
+            ink.frame(height:75)
+            Image("vault_home_owl_peek").resizable().frame(width:240,height:103)
+            Image("vault_" + (card["art"] ?? "dial_traits")).resizable().scaledToFit()
+                .frame(width:58,height:58).position(x:312,y:41)
+            line(science ? "T H E   S C I E N C E" : "A   D N A   D I S C O V E R Y",110,10,bold)
+            if let fact=card["fact"] {
+                line(card["title"] ?? "",147,23,serif,2)
+                line(card["caption"] ?? "",205,15,"SpaceGrotesk-Regular",3)
+                line("DID YOU KNOW?",science ? 249 : 267,10,bold)
+                line(fact,science ? 282 : 304,13,"SpaceGrotesk-Regular",3)
+                if science {
+                    line(card["evidence"] ?? "",326,13,bold)
+                    line(card["science"] ?? "",352,12,"SpaceGrotesk-Regular",2)
+                }
+            } else {
+                line(card["caption"] ?? "",221,26,serif,4)
+                line(card["title"] ?? "",325,16,bold,3)
+            }
+            Rectangle().fill(ink).frame(width:320,height:1).position(x:180,y:374)
+            footer
+        }.frame(width:360,height:450).multilineTextAlignment(.center).foregroundStyle(ink)
     }
 }

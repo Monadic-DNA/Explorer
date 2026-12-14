@@ -83,7 +83,13 @@ class MainActivity: FragmentActivity() {
         super.onNewIntent(intent);setIntent(intent)
         consumeTraitNotification(intent)
     }
-    private fun consumeTraitNotification(intent: Intent){val studyId=intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID,-1);intent.removeExtra(TraitNotifications.EXTRA_STUDY_ID);model.openTraitNotification(studyId)}
+    private fun consumeTraitNotification(intent: Intent){
+        if(intent.getBooleanExtra(TraitNotifications.EXTRA_WEEKLY,false)) {
+            intent.removeExtra(TraitNotifications.EXTRA_WEEKLY)
+            model.digestRequested=true
+            return
+        }
+        val studyId=intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID,-1);intent.removeExtra(TraitNotifications.EXTRA_STUDY_ID);model.openTraitNotification(studyId)}
     override fun onStop() { super.onStop(); if(!isChangingConfigurations) model.backgroundLock() }
     override fun onResume() { super.onResume(); model.billing.restore() }
 }
@@ -129,6 +135,16 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
     fun savePdf(title: String, html: String){model.pickingFile=true;renderPdf(context,title,html){file->if(file!=null){pendingPdf=file;exportPdf.launch(title.replace(Regex("[^A-Za-z0-9]+"),"-").trim('-')+".pdf")}else{model.pickingFile=false;model.error="Unable to create the PDF."}}}
     var homeTopic by remember { mutableStateOf<String?>(null) }
     fun selectTab(name: String){homeTopic=null;tab=name;model.error=null;model.notice=null;model.dismissAccessNeeded()}
+    LaunchedEffect(model.digestRequested) {
+        if(model.digestRequested) {
+            model.digestRequested=false
+            model.selectedStudy=null
+            model.reportSheetOpen=false
+            selectTab("Results")
+            homeTopic="Weekly digest"
+            if(!model.dataUnlocked && model.dataVault.exists && !model.busy) model.unlockSavedData()
+        }
+    }
     val tabs=listOf("Home","Chat","Reports","You","More")
     // Screens opened from More return there; other tabs return Home before Back leaves the app.
     val parent = if(tab in tabs || homeTopic!=null) "Home" else "More"
@@ -296,6 +312,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
                     Spacer(Modifier.width(8.dp))
                     Text(if(favorite) "Remove from Favorites" else "Add to Favorites")
                 }
+                DiscoveryShare(result,uncertainEffectType(result))
                 if(!model.shareResultsWithLLM)Consent(model)
                 if(model.explainingStudyId==studyId){
                     ExplanationProgress(model.status)
@@ -420,6 +437,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
     var topic by remember(initialTopic){mutableStateOf(initialTopic)}
     var filter by remember{mutableStateOf("")};var direction by remember{mutableStateOf("All")};var sort by remember{mutableStateOf("Catalog order")}
     // Pages come from the Rust session, which filters and sorts; only visible pages are held here.
+    val weekly = topic == "Weekly digest"
     val journal = topic == "Journal"
     val favorites = topic == "Favorites"
     val art = collectionArt(topic)
@@ -437,7 +455,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
         if(art != null && model.dataUnlocked) {
-            SectionCover(if(journal || favorites) "My discoveries" else "Explore your traits",
+            SectionCover(if(weekly) "Sunday delivery" else if(journal || favorites) "My discoveries" else "Explore your traits",
                 if(journal) "Discovery Journal" else topic,art,compact=true)
         } else {
             if(!model.dataUnlocked && model.dataVault.exists) SectionCover("Vault locked","Your matches",R.drawable.vault_dial_matches,compact=true)
@@ -456,7 +474,8 @@ private fun reportedEffectLabel(record:JSONObject):String{
             else if(!hasDNA)OutlinedButton(onClick=openVault){Text("Go to Vault")}
         } else {
             if(topic.isNotEmpty()) TextButton(onClick={topic=""}){Text("$topic   ×   Show all topics")}
-            if(!journal) {
+            if(weekly && total<0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(!journal && !weekly) {
                 OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("Filter saved traits")},modifier=Modifier.fillMaxWidth())
                 // A trailing fade tells the user the chip row scrolls.
                 Box{
@@ -469,14 +488,15 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 }
             }
             if(total==0 && filter.isBlank() && direction=="All" && art!=null) {
-                if(!favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
+                if(!weekly && !favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
                 Text(when {
+                    weekly -> "No eligible discoveries this week. You can still explore all your saved matches."
                     journal -> "Visit Home to add your daily discovery to this journal."
                     favorites -> "Open a matched trait and tap Add to Favorites to save it here."
                     else -> "No matches in this collection yet. Try another topic."
                 })
             } else if(total==0) Text("No saved matches fit these filters.",style=MaterialTheme.typography.bodyMedium)
-            else if(!journal && total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
+            else if(!weekly && !journal && total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=16.dp)){
                 // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
                 val grouped=if(journal || favorites) rows.map { it to 1 } else rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
@@ -896,6 +916,12 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Row(Modifier.fillMaxWidth().toggleable(value=model.notificationsEnabled,enabled=!model.busy,role=Role.Switch,onValueChange=model::changeNotificationsEnabled),verticalAlignment=Alignment.CenterVertically){
             Text(if(model.notificationsEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.notificationsEnabled,onCheckedChange=null,enabled=!model.busy)
         }
+        Row(Modifier.fillMaxWidth().toggleable(value=model.weeklyEnabled,enabled=model.notificationsEnabled && !model.busy,
+            role=Role.Switch,onValueChange=model::setWeeklyDigest),verticalAlignment=Alignment.CenterVertically) {
+            Text("Sunday digest",Modifier.weight(1f))
+            Switch(checked=model.weeklyEnabled,onCheckedChange=null,enabled=model.notificationsEnabled && !model.busy)
+        }
+        Text("On Sundays, replace the daily alert with an invitation to explore up to three traits. The digest notification hides trait names.",style=MaterialTheme.typography.bodySmall)
         TextButton(onClick=model::testTraitNotification,enabled=!model.busy&&model.notificationsEnabled){Text("Send test notification in 15 seconds")}
         TextButton(onClick={confirm=true},enabled=!model.busy&&(model.dataUnlocked||model.dataVault.exists)){Text("Delete data from this device")}
     }

@@ -61,6 +61,24 @@ wings = path('M51 132Q46 160 69 158Q75 146 51 132Z M134 132Q143 160 119 158Q111 
 book = path('M57 129Q76 125 93 136Q111 125 129 129V170Q111 166 93 177Q76 166 57 170Z',cream)
 book += path('M93 136V177 M71 139L84 142 M71 148L84 151 M71 157L84 160') + star(110,150,10,ink)
 heart = path('M93 179C17 140 73 109 93 136C115 107 168 140 93 179Z',rose) + star(107,142,7,cream)
-for name, item in [('journal',book),('favorites',heart)]:
+letter = path('M51 126H136V177H51Z',cream)+path('M51 177L93 143L136 177Z',gold)
+letter += path('M51 126L93 159L136 126Z',cream)+circle(93,154,8,rose)+star(93,154,5,ink)
+for name, item in [('journal',book),('favorites',heart),('letter',letter)]:
     layer = owl.splitlines()[0] + '\n<g transform="translate(33 53) scale(.60)">' + item + wings + '</g>\n</svg>\n'
     (art/f'home-owl-{name}.svg').write_text(layer)
+
+# The owl peeks over the ivory panel on a share card.
+face = (art/'home-owl-morning.svg').read_text().split('<g stroke-width="2.1">')[1].split('</g>')[0]
+peek = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 154" stroke="#28193d" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'
+peek += circle(200,112,90,gold,'none') + circle(200,112,98,'none',gold,1)
+peek += '<g transform="translate(78 -15) scale(1.08)">' + face + '</g>'
+peek += ''.join(star(x,y,r,c) for x,y,r,c in [(66,60,13,gold),(94,33,6,cream),(310,79,11,cream),(323,58,5,gold),(42,94,6,cream)])
+peek += path('M0 119Q180 101 360 119V154H0Z','#fffaf3','none')
+peek += path('M131 108Q142 95 159 112Q156 139 125 138Z M236 108Q226 95 208 112Q211 139 242 138Z',lilac)
+(art/'home-owl-peek.svg').write_text(peek+'</svg>\n')
+
+icon('coffee',circle(93,70,16,cream)+circle(93,70,10,gold)
+     +path('M36 54H94V71Q94 98 65 98Q36 98 36 71Z',cream)
+     +path('M30 98H102Q96 106 84 106H47Q35 106 30 98Z',rose)
+     +path('M52 47C40 39 65 36 51 28M70 47C57 40 82 37 70 26')
+     +star(65,74,14,ink),gold)

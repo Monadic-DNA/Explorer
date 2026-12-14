@@ -303,7 +303,32 @@ fn favorite(conn: &Connection, input: &Value) -> Result<Value, String> {
     conn.query_row(&query, [id], |r| r.get::<_, bool>(0)).map(|v| json!(v)).map_err(sql)
 }
 
+/// Keep just three IDs in memory. Ranking distinct names keeps a common trait
+/// with many variants from crowding out the rest of the week's discoveries.
+fn weekly_digest(conn: &Connection, week: i64) -> Result<Value, String> {
+    use std::hash::{Hash, Hasher};
+    let mut query = conn.prepare("SELECT min(study_id) FROM results
+        WHERE trim(trait)<>'' AND lower(trait) NOT LIKE '%level%'
+        GROUP BY trait COLLATE NOCASE").map_err(sql)?;
+    let mut picks = std::collections::BinaryHeap::new();
+    for id in query.query_map([], |row| row.get::<_, i64>(0)).map_err(sql)? {
+        let id = id.map_err(sql)?;
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        (week, id).hash(&mut hash);
+        picks.push((hash.finish(), id));
+        if picks.len() > 3 { picks.pop(); }
+    }
+    let mut entries = Vec::new();
+    for (_, id) in picks.into_sorted_vec() {
+        entries.extend(rows(conn, "SELECT row FROM results WHERE study_id=?1", [id])?);
+    }
+    Ok(json!({"total":entries.len(),"rows":entries,"count":result_count(conn)?}))
+}
+
 fn page(store: &Store, input: &Value) -> Result<Value, String> {
+    if text(input, "topic") == "Weekly digest" {
+        return weekly_digest(&store.conn, input["week"].as_i64().ok_or("Missing week")?);
+    }
     let filter = text(input, "filter").to_lowercase();
     let direction = text(input, "direction").to_lowercase();
     let order = match text(input, "sort") { "effect" => "effect_rank DESC, study_id", "pvalue" => "COALESCE(p_mlog,0) DESC, study_id", _ => "study_id" };

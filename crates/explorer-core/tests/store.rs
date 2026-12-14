@@ -353,3 +353,32 @@ fn collections_follow_the_current_dna_and_catalog() {
     assert!(ids(&page("Journal")).is_empty());
     store_close(store);
 }
+
+#[test]
+fn weekly_digest_is_stable_and_excludes_levels_and_duplicates() {
+    let dir = temp("digest");
+    let store = open(&dir, 6);
+    let digest = |week:i64| call("store_results_page",json!({"store":store,"topic":"Weekly digest","week":week})).unwrap();
+    assert_eq!(digest(1)["total"],0);
+    ok(store_import_genotype(store, DNA.as_bytes().to_vec(), "genome.txt".into()));
+    let studies = ["Coffee intake","COFFEE INTAKE","Sleep timing","Hormone levels","Freckles","Eye color","Walking pace"]
+        .iter().enumerate().map(|(i,name)| json!({"id":i+1,"study_accession":format!("G{i}"),"study":"Sample",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    assert_eq!(digest(1),digest(1));
+    assert_eq!(digest(1)["total"],3);
+    assert!((2..10).any(|week| ids(&digest(week)) != ids(&digest(1))));
+    for week in 1..10 {
+        assert!(ids(&digest(week)).iter().all(|id| *id!=2 && *id!=4));
+    }
+    store_close(store);
+}
+
+#[test]
+fn discovery_caption_never_echoes_private_input() {
+    for name in ["Coffee intake PRIVATE", "PRIVATE disease", "Eye color PRIVATE"] {
+        let caption = call("discovery_caption",json!({"traitName":name,"genotype":"PRIVATE"})).unwrap();
+        assert!(!caption.as_str().unwrap().contains("PRIVATE"));
+        if name.starts_with("Coffee") { assert!(caption.as_str().unwrap().contains("coffee")); }
+    }
+}

@@ -7,6 +7,7 @@ extension Notification.Name {
 }
 
 final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    static let pendingDigestKey = "pending-weekly-digest"
     static let pendingStudyIdKey = "trait-notification-pending-study-id"
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -16,7 +17,10 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let studyId = response.notification.request.content.userInfo["studyId"] as? Int ?? -1
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier && studyId >= 0 {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier && response.notification.request.content.userInfo["weekly"] as? Bool == true {
+            UserDefaults.standard.set(true, forKey:Self.pendingDigestKey)
+            NotificationCenter.default.post(name:.explorerTraitNotification, object:nil,userInfo:["weekly":true])
+        } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier && studyId >= 0 {
             UserDefaults.standard.set(studyId, forKey: Self.pendingStudyIdKey)
             NotificationCenter.default.post(name: .explorerTraitNotification, object: nil, userInfo: ["studyId": studyId])
         }
@@ -36,6 +40,12 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
     private init() {}
 
     var enabled: Bool { defaults.object(forKey: enabledKey) == nil ? true : defaults.bool(forKey: enabledKey) }
+
+    var weeklyEnabled:Bool { defaults.object(forKey:"weekly-digest") as? Bool ?? true }
+    func setWeekly(_ on:Bool) async {
+        defaults.set(on,forKey:"weekly-digest")
+        await schedule()
+    }
 
     func setEnabled(_ on: Bool) async {
         defaults.set(on, forKey: enabledKey)
@@ -68,8 +78,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         }
         guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
         let calendar = Calendar.current
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()),
-              let firstDay = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) else { return }
+        guard let firstDay = calendar.nextDate(after:Date(),matching:DateComponents(hour:9,minute:0,second:0),matchingPolicy:.nextTime) else { return }
         let firstOrdinal = ordinal(firstDay)
         var identifiers: [String] = []
         for index in 0..<30 {
@@ -79,10 +88,16 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
             let day = calendar.dateComponents([.year, .month], from: delivery)
             let identifier = "trait-\(day.year ?? 0)-\(day.month ?? 0)-\(calendar.component(.day, from: delivery))"
             let content = UNMutableNotificationContent()
-            content.title = trait
-            content.body = "Explore your matched \(trait) finding in Explorer."
+            if weeklyEnabled && calendar.component(.weekday,from:delivery)==1 {
+                content.title = "Your Sunday digest is here"
+                content.body = "Open your owl’s envelope to explore this week’s discoveries."
+                content.userInfo = ["weekly":true]
+            } else {
+                content.title = trait
+                content.body = "Explore your matched \(trait) finding in Explorer."
+                content.userInfo = ["studyId":studyId]
+            }
             content.sound = .default
-            content.userInfo = ["studyId": studyId]
             let trigger = UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: delivery), repeats: false)
             try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
             identifiers.append(identifier)
@@ -118,6 +133,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         await removeScheduled(removeDelivered:true)
         defaults.removeObject(forKey: queueKey)
         defaults.removeObject(forKey: testPositionKey)
+        defaults.removeObject(forKey: ExplorerAppDelegate.pendingDigestKey)
         defaults.removeObject(forKey: ExplorerAppDelegate.pendingStudyIdKey)
     }
 

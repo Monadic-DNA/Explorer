@@ -54,6 +54,15 @@ struct TextExport: FileDocument {
 struct ExplorerView: View {
     @EnvironmentObject var store:ExplorerStore
     @State private var selectedTab=0
+    @State private var homeTopic:String?
+    private func openDigest() {
+        UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingDigestKey)
+        store.selectedStudy=nil
+        store.reportSheetOpen=false
+        selectedTab=0
+        homeTopic="Weekly digest"
+        if store.vaultExists && !store.dataUnlocked && !store.busy { store.unlockSavedData() }
+    }
     @State private var showAccount=false
     @State private var importing=false
     @State private var importKind="dna"
@@ -78,7 +87,7 @@ struct ExplorerView: View {
                 HStack{if let progress=store.progress{ProgressView(value:progress).frame(width:60)};Text(store.status).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption));Spacer();if store.cancellable{Button("Cancel",action:store.cancel)}}.padding()
             }
             TabView(selection:$selectedTab){
-                NavigationStack{HomeView(importDNA:{startImport("dna")},go:{selectedTab=$0},results:{topic in ResultsView(export:export,importResults:{startImport("results")},initialTopic:topic)})}.tabItem{Label("Home",systemImage:"house")}.tag(0)
+                NavigationStack{HomeView(topic:$homeTopic,importDNA:{startImport("dna")},go:{selectedTab=$0},results:{topic in ResultsView(export:export,importResults:{startImport("results")},initialTopic:topic)})}.tabItem{Label("Home",systemImage:"house")}.tag(0)
                 NavigationStack{ChatView(personalize:{selectedTab=3})}.tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(1)
                 NavigationStack{ReportsView(export:export)}.tabItem{Label("Reports",systemImage:"doc.text")}.tag(2)
                 NavigationStack{YouView(done:{selectedTab=0;if store.personalized{store.notice="Saved. Chat and reports will use what you told us about yourself."}},vault:{vault})}.tabItem{Label("You",systemImage:"person")}.tag(3)
@@ -107,13 +116,15 @@ struct ExplorerView: View {
         .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
         .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
         .onReceive(NotificationCenter.default.publisher(for:.explorerTraitNotification)){notification in
-            if let studyId=notification.userInfo?["studyId"] as? Int{
+            if notification.userInfo?["weekly"] as? Bool == true { openDigest() }
+            else if let studyId=notification.userInfo?["studyId"] as? Int{
                 UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingStudyIdKey)
                 store.openTraitNotification(studyId)
             }
         }
         .onAppear {
-            if UserDefaults.standard.object(forKey:ExplorerAppDelegate.pendingStudyIdKey) != nil {
+            if UserDefaults.standard.bool(forKey:ExplorerAppDelegate.pendingDigestKey) { openDigest() }
+            else if UserDefaults.standard.object(forKey:ExplorerAppDelegate.pendingStudyIdKey) != nil {
                 let studyId=UserDefaults.standard.integer(forKey:ExplorerAppDelegate.pendingStudyIdKey)
                 UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingStudyIdKey)
                 store.openTraitNotification(studyId)
@@ -135,12 +146,12 @@ private let chatSuggestions=["Which of my results have the strongest evidence?",
 
 // Steps on Home: import DNA (Run all follows automatically), personalize, then Chat and Reports.
 struct HomeView<Results:View>:View{
+    @Binding var topic:String?
     @EnvironmentObject var store:ExplorerStore
     var importDNA:()->Void
     var go:(Int)->Void
     @ViewBuilder var results:(String)->Results
     @State private var question=""
-    @State private var topic: String?
     private func afterUnlock(_ action: @escaping () -> Void) {
         if store.dataUnlocked { action(); return }
         store.work("Unlocking saved data") {
@@ -635,6 +646,7 @@ struct StudyView:View{
         if let result=match{
             Section {
                 ResultView(record:result,showTrait:false)
+                DiscoveryShare(result:result,uncertain:uncertainEffectType(result))
                 let saved = store.isFavorite(record.id)
                 Button { store.setFavorite(record.id,save:!saved) } label: {
                     Label(saved ? "Remove from Favorites" : "Add to Favorites",systemImage:saved ? "heart.fill" : "heart")
@@ -767,6 +779,7 @@ struct ResultsView:View{
     @State private var rows:[Record]=[]
     @State private var total = -1
     private var sortKey:String{["Catalog order":"catalog","Effect size":"effect","P-value":"pvalue"][sort] ?? "catalog"}
+    private var weekly:Bool { topic == "Weekly digest" }
     private var journal:Bool { topic == "Journal" }
     private var favorites:Bool { topic == "Favorites" }
     private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)|\(favorites ? store.favoritesVersion : 0)" }
@@ -813,8 +826,8 @@ struct ResultsView:View{
     var body:some View{List{
         Section{
             if !topic.isEmpty && store.dataUnlocked {
-                SectionCover(label:journal || favorites ? "My discoveries" : "Explore your traits",
-                             title:journal ? "Discovery Journal" : topic,art:collectionImage(topic),compact:true)
+                SectionCover(label:weekly ? "Sunday delivery" : journal || favorites ? "My discoveries" : "Explore your traits",
+                             title:journal ? "Discovery Journal" : topic,art:weekly ? "vault_home_owl_letter" : collectionImage(topic),compact:true)
             } else {
                 if store.vaultExists && !store.dataUnlocked {
                     SectionCover(label:"Vault locked",title:"Your matches",art:"matches",compact:true)
@@ -834,18 +847,20 @@ struct ResultsView:View{
                 if !topic.isEmpty {
                     Button { topicCleared=true } label: { Label("\(topic)  ·  Show all topics",systemImage:"xmark.circle") }
                 }
-                if !journal {
+                if weekly && total<0 { ProgressView() }
+                if !journal && !weekly {
                     TextField("Filter saved traits",text:$filter)
                     Picker("Direction",selection:$direction){ForEach(["All","Increased","Decreased"],id:\.self){Text($0)}}.pickerStyle(.segmented)
                     Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
                 }
                 if total == 0 && filter.isEmpty && direction=="All" && !topic.isEmpty {
-                    if !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
-                    Text(journal ? "Visit Home to add your daily discovery to this journal." :
+                    if !weekly && !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
+                    Text(weekly ? "No eligible discoveries this week. You can still explore all your saved matches." :
+                         journal ? "Visit Home to add your daily discovery to this journal." :
                          favorites ? "Open a matched trait and tap Add to Favorites to save it here." :
                          "No matches in this collection yet. Try another topic.")
                 } else if total == 0 {Text("No saved matches fit these filters.").font(.footnote)}
-                else if !journal && total > 0 && total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
+                else if !weekly && !journal && total > 0 && total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
             }
         }
         if store.dataUnlocked { entries }
@@ -1112,6 +1127,9 @@ struct VaultView:View{
         Section("Daily trait insights"){
             Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
             Toggle("Notifications",isOn:Binding(get:{store.notificationsEnabled},set:{store.setNotificationsEnabled($0)})).disabled(store.busy)
+            Toggle("Sunday digest",isOn:Binding(get:{store.weeklyEnabled},set:{store.setWeeklyDigest($0)}))
+                .disabled(store.busy || !store.notificationsEnabled)
+            Text("On Sundays, replace the daily alert with an invitation to explore up to three traits. The digest notification hides trait names.").font(.footnote)
             Button("Send test notification in 15 seconds",action:store.testTraitNotification).disabled(store.busy || !store.notificationsEnabled)
         }
         Button("Delete data from this device",role:.destructive){confirmDelete=true}.disabled(store.busy||(!store.dataUnlocked && !store.vaultExists))

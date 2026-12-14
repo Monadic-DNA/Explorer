@@ -52,6 +52,11 @@ import UIKit
     var personalized:Bool{!profile.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || profileFields.values.contains{!$0.isEmpty}}
     func skipPersonalization(){try? DeviceStore.put("personalize-skipped","true");personalizeSkipped=true}
     let traitNotifications=TraitNotifications.shared
+    @Published private(set) var weeklyEnabled=TraitNotifications.shared.weeklyEnabled
+    func setWeeklyDigest(_ on:Bool) {
+        weeklyEnabled=on
+        Task { await traitNotifications.setWeekly(on) }
+    }
     @Published private(set) var notificationsEnabled=TraitNotifications.shared.enabled
     private var pendingNotificationStudyId:Int?
     private var notificationTask:Task<Void,Never>?
@@ -493,8 +498,15 @@ import UIKit
     func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100,topic:String="") async throws -> (rows:[Record],total:Int) {
         // Screens can ask while locked; there is nothing to show until the store is open.
         guard storeHandle != nil else{return ([],0)}
-        let input=try storeInput(["topic":topic,"filter":filter,"direction":direction,"sort":sort,"offset":offset,"limit":limit])
-        let page=try await Task.detached{try Core.object("store_results_page",input)}.value
+        var input=try storeInput(["topic":topic,"filter":filter,"direction":direction,"sort":sort,"offset":offset,"limit":limit])
+        if topic=="Weekly digest" {
+            // Match Android's local Sunday, expressed as days since 1970.
+            let calendar=Calendar(identifier:.gregorian)
+            let now=Date()
+            let epoch=calendar.date(from:DateComponents(year:1970,month:1,day:1))!
+            input["week"]=(calendar.dateComponents([.day],from:epoch,to:now).day ?? 0) - calendar.component(.weekday,from:now) + 1
+        }
+        let page=try await Task.detached{[input] in try Core.object("store_results_page",input)}.value
         return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0)
     }
     @Published private(set) var favoritesVersion = 0

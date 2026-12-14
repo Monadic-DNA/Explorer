@@ -11,3 +11,9 @@ Trait classification still comes from `explorer-core` (`preview_category`). Heal
 Run `python3 scripts/draw-discoveries.py` from the repository root to regenerate the illustrated medallions and the owl poses and accessories. The original sleeping owl in `art/home-owl.svg` supplies the shared outlines.
 
 Run `python3 scripts/sync-vault-design.py` from any directory after updating the canonical files here (requires Inkscape). It regenerates Android colors, fonts and PNG resources and iOS asset catalogs and fonts. PNGs are rendered directly from the untouched SVG originals at 216 pixels for small Home illustrations, 360 for medallions, 640 for owl layers and 1,000 for other artwork to support both native asset pipelines without SVG runtime dependencies. Commit the generated resources so application builds require neither Inkscape nor the Vault checkout.
+
+### Discovery cards
+
+The optional QR code contains only the public website URL. Run `qrencode -t SVG -o design/vault/art/share-qr.svg https://monadicdna.com` from the repository root to recreate it. The sync script renders it at 198 pixels, six pixels per module including the quiet zone. Both apps use the same asset and render the preview at 1080 × 1350 pixels.
+
+The shared core builds the card text from a limited set of fields. Just for fun uses a playful caption and can include the exact trait name on request. My discovery and The science require consent to include a personal finding. Switching formats or reopening the preview clears that consent. The science adds the evidence label and available study statistics. The QR code never includes those details.

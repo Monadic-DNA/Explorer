@@ -25,6 +25,13 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     private val cloud:SyncCloud=cloud ?: DriveSyncCloud{requireNotNull(driveToken){"Open the app to sync."}.invoke()}
     val store = DeviceStore(app)
     val traitNotifications = TraitNotifications(app)
+    var digestRequested by mutableStateOf(false)
+    var weeklyEnabled by mutableStateOf(traitNotifications.weeklyEnabled)
+        private set
+    fun setWeeklyDigest(on:Boolean) {
+        weeklyEnabled=on
+        traitNotifications.weeklyEnabled=on
+    }
     var notificationsEnabled by mutableStateOf(traitNotifications.enabled)
         private set
     private val pendingNotificationStudyIds = ArrayDeque<Int>()
@@ -527,7 +534,14 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100, topic:String=""): JSONObject=withContext(Dispatchers.Default){
         // Screens can ask while locked; there is nothing to show until the store is open.
         if(storeHandle==null) json("total" to 0,"count" to 0,"rows" to JSONArray())
-        else Core.obj("store_results_page",storeInput("topic" to topic,"filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit))
+        else {
+            val input=storeInput("topic" to topic,"filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit)
+            if(topic=="Weekly digest") {
+                val sunday=java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY)
+                input.put("week",java.time.LocalDate.now().with(sunday).toEpochDay())
+            }
+            Core.obj("store_results_page",input)
+        }
     }
     var favoritesVersion by mutableIntStateOf(0)
         private set
