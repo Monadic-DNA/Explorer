@@ -157,7 +157,7 @@ pub fn commentary_prompt(v: &Value) -> Value {
     let quality = format!(
         "STUDY QUALITY (USE THESE TO TEMPER YOUR INTERPRETATION):\n- Sample size: {}{sample}{size_note}{ancestry_note}\n- Replication: {}\n- P-value: {}{pvalue}{p_note}\n- Mapped gene(s): {}\n\nCRITICAL: You MUST acknowledge these study limitations in your commentary. If the sample size is small, ancestry is limited, or replication is lacking, explicitly say this reduces confidence in the findings.",
         if sample.is_empty() { "Not reported" } else { "" },
-        if replication.is_empty() { "No independent replication (interpret with caution)" } else { replication },
+        if replication.is_empty() { "Replication not reported" } else { replication },
         if pvalue.is_empty() { "Not reported" } else { "" },
         text(current, "mappedGene"),
     );
@@ -187,11 +187,11 @@ OTHER SAVED RESULTS MOST RELATED TO THIS TRAIT, FOR CONTEXT:
 {}
 
 Respond in three short sections:
-1. Your result: start with the user's genotype and the measured association. Use the supplied effect type exactly. Never call an odds ratio a beta, imply an absolute protein concentration from an odds ratio, or silently replace the catalog's type with your own assumption. Distinguish per-allele effects from the genotype-adjusted score, without treating that score as a direct measurement of the user's own protein or phenotype.
-2. Health and everyday implications: explain the trait's biological role and what this finding could mean for the user's health, diet, exercise, or lifestyle. For visible phenotypes such as eye color, address that phenotype directly and distinguish an exact color from an association with a directional scale; never guess a categorical phenotype. For a plasma protein measurement, distinguish the circulating protein measured by the study from the protein's role inside cells, mitochondrial function, symptoms, and clinical diagnoses. A changed genetic association with a blood-protein level cannot by itself establish a change in cellular energy, fitness, or disease risk. Offer behavior guidance only when supported by the supplied evidence. If it supports no specific diet, supplement, exercise, or other lifestyle change, say that explicitly and briefly explain why. Explain which additional evidence would be needed for clinical relevance. Include related saved results only when they genuinely strengthen this interpretation.
-3. Study context and limitations: briefly give the relevant study size, replication, significance, and ancestry limitations. Preserve missing fields as unknown rather than filling them in from unrelated knowledge.
+1. Your result: lead with the direction of the finding in everyday language and connect it to the user's genotype. Explain the effect once. If the scale is unknown, do not infer magnitude or convert to clinical units. Use the supplied effect type exactly. Never call an odds ratio a beta, imply an absolute protein concentration from an odds ratio, or silently replace the catalog's type with your own assumption. Distinguish per-allele effects from the genotype-adjusted score, without treating that score as a direct measurement of the user's own protein or phenotype.
+2. Health and everyday implications: explain the trait's biological role and what this finding could mean for the user's health, diet, exercise, or lifestyle. For visible phenotypes such as eye color, address that phenotype directly and distinguish an exact color from an association with a directional scale; never guess a categorical phenotype. For a plasma protein measurement, distinguish the circulating protein measured by the study from the protein's role inside cells, mitochondrial function, symptoms, and clinical diagnoses. A changed genetic association with a blood-protein level cannot by itself establish a change in cellular energy, fitness, or disease risk. Give one concrete, trait-specific takeaway the reader can use. Explain a useful comparison, an everyday observation, or how to read a relevant measurement. Separate established background from what this variant predicts. For LDL cholesterol, for example, explain how to find LDL-C on a lipid panel and why the study coefficient cannot be added to that number when the scale is unknown. Use this example only for LDL cholesterol. Do not prescribe changes based on a single variant or list unsupported interventions. Include related saved results only when they genuinely strengthen this interpretation.
+3. Study context and limitations: In one or two sentences, use study size, replication, significance and ancestry to explain confidence. Distinguish statistical significance from practical impact. Do not repeat earlier caveats. Preserve missing fields as unknown rather than filling them in from unrelated knowledge.
 
-Use plain Markdown and ordinary symbols such as β, never LaTeX or $-delimited math. Keep the answer concise, about 250-450 words. Avoid generic surveys of genetics, unrelated medical conditions, and irrelevant health or lifestyle advice. Use one short, trait-appropriate educational association caveat instead of a list of generic medical disclaimers. Never present a genetic association as a measured or guaranteed personal phenotype.",
+Use plain Markdown and ordinary symbols such as β, never LaTeX or $-delimited math. Keep the answer concise, about 120-180 words. Avoid generic surveys of genetics, unrelated medical conditions, and irrelevant health or lifestyle advice. Use one short, trait-appropriate educational association caveat instead of a list of generic medical disclaimers. Never present a genetic association as a measured or guaranteed personal phenotype.",
             text(current, "traitName"), text(current, "studyTitle"), text(current, "userGenotype"), text(current, "riskAllele"),
             text(current, "effectSize"), effect_type, risk(current["riskScore"].as_f64().unwrap_or(1.0), level_of(current), beta), level_of(current), text(current, "matchedSnp"),
             format_results(array(&v["results"])))}
@@ -240,16 +240,18 @@ mod tests {
         let prompt=commentary_prompt(&input);
         let instruction=prompt["messages"][1]["content"].as_str().unwrap();
         assert_eq!(prompt["temperature"],0.3);
-        assert!(instruction.contains("start with the user's genotype"));
+        assert!(instruction.contains("lead with the direction of the finding in everyday language"));
         assert!(instruction.contains("visible phenotypes such as eye color"));
         assert!(instruction.contains("health, diet, exercise, or lifestyle"));
         assert!(instruction.contains("plasma protein measurement"));
         assert!(instruction.contains("cellular energy, fitness, or disease risk"));
-        assert!(instruction.contains("no specific diet, supplement, exercise, or other lifestyle change"));
+        assert!(instruction.contains("one concrete, trait-specific takeaway"));
+        assert!(instruction.contains("do not infer magnitude or convert to clinical units"));
+        assert!(instruction.contains("Do not repeat earlier caveats"));
         assert!(instruction.contains("Genotype-adjusted result"));
         assert!(instruction.contains("Never call an odds ratio a beta"));
         assert!(!instruction.contains("IMPORTANT DISCLAIMERS"));
-        assert!(instruction.contains("about 250-450 words"));
+        assert!(instruction.contains("about 120-180 words"));
         assert!(instruction.contains("plain Markdown"));
         let mut ambiguous=input;
         ambiguous["result"]["effectType"]="OR".into();

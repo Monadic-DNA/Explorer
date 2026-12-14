@@ -19,7 +19,7 @@ const DNA: &str = "# 23andMe\nrs1 1 100 AG\nrs2 1 200 GG\nrs3 1 300 CC\n";
 const OTHER_DNA: &str = "# 23andMe\nrs1 1 100 GG\nrs2 1 200 GG\nrs3 1 300 CC\n";
 // The layout scripts/catalog-snapshot.mjs writes.
 fn catalog(version: &str) -> String {
-    format!("EXPLORER-CATALOG\t1\t{version}\t4\t2\n#studies\tstudy_accession\tstudy\tinitial_sample_size\treplication_sample_size\nGCST1\tStudy one\t1,000 cases\t\nGCST2\tStudy two\t500\t200\n#rows\tid\tsnps\tstrongest_snp_risk_allele\tor_or_beta\tci_text\tdisease_trait\tp_value\tpvalue_mlog\tmapped_gene\tstudy\n1\trs1\trs1-A\t0.5\tunit decrease\tHeart rate\t1E-8\t8\tGENE1\t0\n2\trs2\trs2-G\t1.2\t[1.1-1.3]\tType 2 diabetes\t2E-9\t8.7\t\t0\n3\trs3\trs3-C\t3.0\t[2-4]\tHeart failure\t1E-9\t9\tGENE3\t1\n4\trs9\trs9-A\t1.2\t\tOther\t3E-8\t7.5\tGENE9\t1\n")
+    format!("EXPLORER-CATALOG\t1\t{version}\t4\t2\n#studies\tstudy_accession\tstudy\tinitial_sample_size\treplication_sample_size\nGCST1\tStudy one\t1,000 cases\t\nGCST2\tStudy two\t500\t200\n#rows\tid\tsnps\tstrongest_snp_risk_allele\tor_or_beta\tci_text\tdisease_trait\tp_value\tpvalue_mlog\tmapped_gene\tstudy\n1\trs1\trs1-A\t0.5\tunit decrease\tHeart rate\t1E-8\t8\tGENE1\t0\n2\trs2\trs2-G\t1.2\t[1.1-1.3]\tGlucose Levels\t2E-9\t8.7\t\t0\n3\trs3\trs3-C\t3.0\t[2-4]\tHeart failure\t1E-9\t9\tGENE3\t1\n4\trs9\trs9-A\t1.2\t\tOther\t3E-8\t7.5\tGENE9\t1\n")
 }
 fn catalog_file(dir: &PathBuf, version: &str) -> String {
     let path = dir.join(format!("{version}.zst"));
@@ -47,7 +47,7 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
     // Same rows the existing scorer produces from the same studies.
     let studies = json!([
         {"id":1,"study_accession":"GCST1","disease_trait":"Heart rate","study":"Study one","snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0.5","ci_text":"unit decrease","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"1E-8","pvalue_mlog":"8","mapped_gene":"GENE1"},
-        {"id":2,"study_accession":"GCST1","disease_trait":"Type 2 diabetes","study":"Study one","snps":"rs2","strongest_snp_risk_allele":"rs2-G","or_or_beta":"1.2","ci_text":"[1.1-1.3]","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"2E-9","pvalue_mlog":"8.7","mapped_gene":null},
+        {"id":2,"study_accession":"GCST1","disease_trait":"Glucose Levels","study":"Study one","snps":"rs2","strongest_snp_risk_allele":"rs2-G","or_or_beta":"1.2","ci_text":"[1.1-1.3]","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"2E-9","pvalue_mlog":"8.7","mapped_gene":null},
         {"id":3,"study_accession":"GCST2","disease_trait":"Heart failure","study":"Study two","snps":"rs3","strongest_snp_risk_allele":"rs3-C","or_or_beta":"3.0","ci_text":"[2-4]","initial_sample_size":"500","replication_sample_size":"200","p_value":"1E-9","pvalue_mlog":"9","mapped_gene":"GENE3"},
         {"id":4,"study_accession":"GCST2","disease_trait":"Other","study":"Study two","snps":"rs9","strongest_snp_risk_allele":"rs9-A","or_or_beta":"1.2","ci_text":null,"initial_sample_size":"500","replication_sample_size":"200","p_value":"3E-8","pvalue_mlog":"7.5","mapped_gene":"GENE9"}
     ]);
@@ -65,9 +65,12 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
     // Highest -log10(p) first: 9 (1E-9), 8.7 (2E-9), 8 (1E-8).
     assert_eq!(ids(&call("store_results_page", json!({"store":store,"sort":"pvalue"})).unwrap()), vec![3, 2, 1]);
     let candidates = call("store_notification_candidates", json!({"store":store})).unwrap();
-    assert_eq!(candidates.as_array().unwrap().iter().map(|r|r["studyId"].as_i64().unwrap()).collect::<Vec<_>>(), vec![3, 2, 1]);
-    assert_eq!(candidates[0]["traitName"], "Heart failure");
-    assert!(candidates[0].get("riskScore").is_none());
+    let mut candidates = candidates.as_array().unwrap().clone();
+    candidates.sort_by_key(|r| r["studyId"].as_i64());
+    assert_eq!(candidates, vec![
+        json!({"studyId":1,"traitName":"Heart rate"}),
+        json!({"studyId":3,"traitName":"Heart failure"}),
+    ]);
     assert_eq!(call("store_result", json!({"store":store,"studyId":3})).unwrap()["studyId"], 3);
     assert_eq!(call("store_result", json!({"store":store,"studyId":99})).unwrap(), Value::Null);
     // Report prompt and Overview groups are identical to the JSON operations over the same results.

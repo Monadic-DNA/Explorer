@@ -4,7 +4,7 @@
 use crate::{analysis, array, genotype, results, text};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use zeroize::Zeroizing;
@@ -177,18 +177,20 @@ fn all_rows(conn: &Connection) -> Result<Vec<Value>, String> { rows(conn, "SELEC
 
 /// A small rotating notification queue. Hosts persist only these IDs and trait names outside the vault.
 fn notification_candidates(conn: &Connection) -> Result<Value, String> {
-    let mut statement = conn.prepare("SELECT study_id,trait FROM results WHERE trim(trait)<>'' ORDER BY COALESCE(p_mlog,0) DESC,effect_rank DESC,study_id").map_err(sql)?;
-    let rows = statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(sql)?;
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for row in rows {
-        let (study_id, trait_name) = row.map_err(sql)?;
-        if seen.insert(trait_name.to_lowercase()) {
-            out.push(json!({"studyId":study_id,"traitName":trait_name}));
-            if out.len() == 30 { break; }
-        }
-    }
-    Ok(json!(out))
+    let mut statement = conn.prepare(
+        "SELECT study_id, trait FROM (
+            SELECT study_id, trait, ROW_NUMBER() OVER (
+                PARTITION BY trait COLLATE NOCASE
+                ORDER BY COALESCE(p_mlog, 0) DESC, effect_rank DESC, study_id
+            ) AS position
+            FROM results WHERE trim(trait) <> '' AND lower(trait) NOT LIKE '%level%'
+        ) WHERE position = 1 ORDER BY RANDOM() LIMIT 30"
+    ).map_err(sql)?;
+    let rows = statement.query_map([], |r| Ok(json!({
+        "studyId": r.get::<_, i64>(0)?,
+        "traitName": r.get::<_, String>(1)?
+    }))).map_err(sql)?;
+    Ok(Value::Array(rows.collect::<Result<_, _>>().map_err(sql)?))
 }
 
 /// Matches individual studies, looking up only the genotypes they reference.
