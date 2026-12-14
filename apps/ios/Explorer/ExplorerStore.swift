@@ -454,7 +454,10 @@ import UIKit
     /// AI commentary on one matched result, as in the web's LLMCommentaryModal.
     @Published var commentary=""
     @Published var commentaryStudyId=0
+    @Published private(set) var explainingStudyId:Int?
     func commentary(_ record:Record){work("Explaining with AI",aiOperation:true){
+        self.explainingStudyId=record.id
+        defer { self.explainingStudyId=nil }
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing matched results with the selected provider first")}
         _=try await self.requireAccess("Chat")
         let accessions=try await self.similarStudies(record.text("disease_trait"),limit:5000)

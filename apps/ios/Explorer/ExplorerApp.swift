@@ -541,6 +541,70 @@ private func reportedEffectLabel(_ record:Record)->String{
     return "Reported OR (per allele)"
 }
 
+private struct ExplanationProgress: View {
+    let status: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing:16) {
+            TimelineView(.animation(minimumInterval:1.0/30, paused:reduceMotion)) { timeline in
+                Canvas { context, size in
+                    let seconds = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:2.2)
+                    let phase = reduceMotion ? 0 : seconds * 2 * Double.pi / 2.2
+                    for i in 0...12 {
+                        let x = 2 + (size.width - 4) * CGFloat(i) / 12
+                        let y = size.height * (0.5 + 0.38 * CGFloat(sin(phase + Double(i) * 0.52)))
+                        let other = size.height - y
+                        var line = Path()
+                        line.move(to:CGPoint(x:x,y:y))
+                        line.addLine(to:CGPoint(x:x,y:other))
+                        context.stroke(line,with:.color(.white.opacity(0.32)),lineWidth:1)
+                        context.fill(Path(ellipseIn:CGRect(x:x-2,y:y-2,width:4,height:4)),with:.color(Color(red:0.53,green:0.95,blue:0.93)))
+                        context.fill(Path(ellipseIn:CGRect(x:x-2,y:other-2,width:4,height:4)),with:.color(Color(red:1,green:0.81,blue:0.90)))
+                    }
+                }
+            }.frame(width:76,height:32).accessibilityHidden(true)
+            Text(status).font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                .fixedSize(horizontal:false,vertical:true)
+        }
+        .padding(14).frame(maxWidth:.infinity,alignment:.leading)
+        .background(LinearGradient(colors:[Color(red:0.22,green:0.03,blue:0.39),Color(red:0.39,green:0.21,blue:0.58)],startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:22))
+    }
+}
+
+private struct StudyQuality: View {
+    let rows: [[String:Any]]
+
+    init(study:Record, result:Record?) {
+        let year = Calendar(identifier:.gregorian).component(.year,from:Date())
+        let input: [String:Any] = ["study":study.raw,"result":result?.raw ?? [:],"year":year]
+        rows = (try? Core.array("study_quality",input)) ?? []
+    }
+
+    var body: some View {
+        if !rows.isEmpty {
+            Section("Study quality & context") {
+                ForEach(rows.indices,id:\.self) { index in
+                    let row = rows[index]
+                    let tone = row["tone"] as? String
+                    HStack(alignment:.top,spacing:10) {
+                        Image(systemName:tone == "strong" ? "checkmark.circle.fill" : tone == "caution" ? "exclamationmark.triangle" : "info.circle.fill")
+                            .foregroundStyle(tone == "strong" ? Color.teal : tone == "caution" ? Color.orange : VaultStyle.accent)
+                            .accessibilityHidden(true)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(row["title"] as? String ?? "").font(.subheadline.weight(.semibold))
+                            Text(row["value"] as? String ?? "").font(.subheadline)
+                            if let note = row["note"] as? String, !note.isEmpty {
+                                Text(note).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.accessibilityElement(children:.combine)
+                }
+            }
+        }
+    }
+}
+
 struct StudyView:View{
     @EnvironmentObject var store:ExplorerStore
     let record:Record
@@ -551,12 +615,17 @@ struct StudyView:View{
     private var effectLabel:String{reportedEffectLabel(record)}
     var body:some View{List{
         Section{Text(record.text("disease_trait")).font(VaultStyle.heading(28))}
-        if let result=store.resultFor(record.id){
-            Section("Your match"){ResultView(record:result,showTrait:false)}
-            Section("AI explanation"){
+        let match = store.resultFor(record.id)
+        if let result=match{
+            Section{ResultView(record:result,showTrait:false)}
+            Section{
                 if !store.shareResultsWithLLM{ProviderConsent()}
-                Button(hasCommentary ? "Refresh AI explanation" : "Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
-                if store.busy{Text(store.status).font(.footnote).foregroundStyle(.secondary)}
+                if store.explainingStudyId == record.id {
+                    ExplanationProgress(status:store.status)
+                } else {
+                    Button(hasCommentary ? "Refresh AI explanation" : "Explain with AI"){store.commentary(record)}.disabled(store.busy || !store.shareResultsWithLLM)
+                    if store.busy{Text(store.status).font(.footnote).foregroundStyle(.secondary)}
+                }
                 if hasCommentary{
                     MarkdownText(store.commentary).textSelection(.enabled)
                     Button("Continue in chat"){store.continueInChat(record);store.selectedStudy=nil;go(1)}.disabled(store.busy).tint(VaultStyle.accent)
@@ -570,6 +639,7 @@ struct StudyView:View{
                 Text("An association does not establish causation or predict an individual's health outcome.").font(.footnote).foregroundStyle(.secondary)
             }
         }
+        StudyQuality(study:record,result:match)
         Section{DisclosureGroup(isExpanded:$researchOpen){
             Text("Published study").font(.caption).foregroundStyle(.secondary)
             Text(record.text("study"))
@@ -585,28 +655,75 @@ struct StudyView:View{
     }.vaultScreen().navigationTitle("Study")}
 }
 
-struct ResultView:View{
-    let record:Record
-    var showTrait=true
-    var palette: (background: Color, foreground: Color) { VaultStyle.cardPalette((try? Core.object("preview_category",record.raw)["id"] as? String) ?? "other") }
-    var evidence:String{(try? Core.object("evidence",record.raw)["label"] as? String) ?? "Research finding"}
-    var body:some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image("vault_star").resizable().scaledToFit().frame(width:28,height:28).accessibilityHidden(true).colorMultiply(palette.foreground)
-            if showTrait{Text(record.text("traitName")).font(VaultStyle.cardTitle).fixedSize(horizontal:false, vertical:true)}
-            Text("Variant and genotype").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.caption)).opacity(0.8)
-            Text("\(record.text("matchedSnp")): \(record.text("userGenotype"))").font(.system(.body,design:.monospaced))
-            Text("\(uncertainEffectType(record) ? "Association score" : record.text("effectType")=="beta" ? "Your Beta" : "Your OR") \(effectNumber(record.number("riskScore")))").font(.title3).monospacedDigit()
-            if uncertainEffectType(record){Text("Effect type unavailable in the catalog metadata.").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))}
-            Label(record.text("riskLevel").capitalized,systemImage:record.text("riskLevel")=="increased" ? "arrow.up" : record.text("riskLevel")=="decreased" ? "arrow.down" : "circle").font(VaultStyle.body().bold())
-            Text(evidence).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))
-            Text("Association, not a diagnosis.").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption)).opacity(0.75)
+struct ResultView:View {
+    let record: Record
+    var showTrait = true
+    @State private var expanded = false
+
+    private func theme(_ category: String) -> (symbol: String, tint: Color) {
+        switch category {
+        case "cardiometabolic": return ("heart", Color(red:0.67,green:0.20,blue:0.34))
+        case "sleep_energy": return ("moon.stars", Color(red:0.22,green:0.31,blue:0.60))
+        case "appearance": return ("eye", Color(red:0.60,green:0.27,blue:0.11))
+        case "immune": return ("shield", Color(red:0,green:0.42,blue:0.40))
+        case "brain_behavior": return ("brain.head.profile", Color(red:0.40,green:0.26,blue:0.61))
+        case "body_composition": return ("figure.arms.open", Color(red:0.13,green:0.38,blue:0.56))
+        case "nutrition": return ("leaf", Color(red:0.22,green:0.40,blue:0.22))
+        case "medication": return ("pills", Color(red:0.09,green:0.41,blue:0.47))
+        case "reproductive": return ("figure.2", Color(red:0.58,green:0.23,blue:0.47))
+        default: return ("sparkles", Color(red:0.36,green:0.20,blue:0.54))
         }
-        .padding(24).frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(palette.foreground)
-        // Radius scale: 28pt heroes/sheets, 24pt content cards, 18pt bubbles, capsule chips.
-        .background(palette.background, in: RoundedRectangle(cornerRadius:24))
+    }
+
+    var body: some View {
+        let uncertain = uncertainEffectType(record)
+        let info = (try? Core.object("trait_card", ["result":record.raw, "uncertain":uncertain] as [String:Any])) ?? [:]
+        let style = theme(info["category"] as? String ?? "other")
+        let score = record.number("riskScore")
+        let beta = record.text("effectType").lowercased() == "beta"
+        let prefix = uncertain ? "Association score " : (beta ? (score > 0 ? "β +" : "β ") : "OR ")
+        VStack(alignment:.leading, spacing:12) {
+            Label(info["label"] as? String ?? "Genetic trait", systemImage:style.symbol)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(style.tint)
+            if showTrait { Text(record.text("traitName")).font(VaultStyle.cardTitle) }
+            Text(info["headline"] as? String ?? "Genetic association").font(.title3.weight(.semibold))
+            Divider().overlay(style.tint.opacity(0.18))
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:24) { metrics(prefix, score) }.fixedSize(horizontal:true, vertical:false)
+                VStack(alignment:.leading,spacing:10) { metrics(prefix, score) }
+            }
+            Text("Variant  " + record.text("matchedSnp")).font(.subheadline)
+            if uncertain { Text("Effect type unavailable in the catalog metadata.").font(.caption) }
+            Label(info["evidence"] as? String ?? "Research finding", systemImage:"checklist")
+                .font(.subheadline.weight(.medium))
+            if !showTrait {
+                Divider()
+                DisclosureGroup("What do these numbers mean?", isExpanded:$expanded) {
+                    VStack(alignment:.leading, spacing:12) {
+                        let allele = record.text("riskAllele")
+                        if !allele.isEmpty && allele != "null" { Text("Reported effect allele  " + allele).bold() }
+                        Text(info["explanation"] as? String ?? "")
+                        Text(info["guide"] as? String ?? "")
+                    }.font(.subheadline).padding(.top,8)
+                }.font(.subheadline.weight(.semibold)).tint(style.tint)
+            }
+        }
+        .padding(20).frame(maxWidth:.infinity,alignment:.leading)
+        .foregroundStyle(Color(red:0.16,green:0.14,blue:0.20))
+        .background(style.tint.opacity(0.10),in:RoundedRectangle(cornerRadius:24))
+        .background(Color.white,in:RoundedRectangle(cornerRadius:24))
         .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private func metrics(_ prefix:String, _ score:Double) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text("Genotype").font(.caption)
+            Text(record.text("userGenotype")).font(.system(.title3,design:.monospaced))
+        }
+        VStack(alignment:.leading,spacing:4) {
+            Text("Estimated effect").font(.caption)
+            Text(prefix + effectNumber(score)).font(.title3).monospacedDigit()
+        }
     }
 }
 

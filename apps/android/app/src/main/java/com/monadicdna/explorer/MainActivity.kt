@@ -29,12 +29,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -279,13 +281,16 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 TextButton(onClick={model.selectedStudy=null;model.commentary=""}){Text("Close")}
             }
             if(result!=null){
-                Text("Your match",style=MaterialTheme.typography.titleLarge)
                 ResultCard(result,showTrait=false)
-                Text("AI explanation",style=MaterialTheme.typography.titleLarge)
                 if(!model.shareResultsWithLLM)Consent(model)
-                Button(onClick={model.commentary(study)},enabled=!model.busy&&model.shareResultsWithLLM,modifier=Modifier.fillMaxWidth()){Text(if(hasCommentary)"Refresh AI explanation" else "Explain with AI")}
-                // Render generation progress inside the open sheet.
-                if(model.busy)Text(model.status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(model.explainingStudyId==studyId){
+                    ExplanationProgress(model.status)
+                } else {
+                    Button(onClick={model.commentary(study)},enabled=!model.busy&&model.shareResultsWithLLM,modifier=Modifier.fillMaxWidth()){
+                        Text(if(hasCommentary)"Refresh AI explanation" else "Explain with AI")
+                    }
+                    if(model.busy)Text(model.status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if(hasCommentary){
                     MarkdownText(model.commentary,Modifier.fillMaxWidth())
                     TextButton(onClick={model.continueInChat(study);onContinueChat()},enabled=!model.busy,modifier=Modifier.align(Alignment.End)){Text("Continue in chat")}
@@ -295,6 +300,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 Button(onClick={model.analyze(study)},enabled=!model.busy&&hasDNA,modifier=Modifier.fillMaxWidth()){Text("Match my DNA on device")}
                 if(!hasDNA)Text(if(model.dataUnlocked)"Import your DNA in More → Vault to match this study." else "Unlock your saved data to match this study.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            StudyQuality(study,result)
             Card(modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.4f))){
                 Row(Modifier.fillMaxWidth().clickable{researchOpen=!researchOpen}.padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
@@ -326,24 +332,74 @@ private fun reportedEffectLabel(record:JSONObject):String{
     }
 }
 
-@Composable private fun ResultCard(result: JSONObject, showTrait: Boolean=true, onClick: (()->Unit)?=null){
-    val evidence=remember(result.toString()){Core.obj("evidence",result)}
-    val palette=remember(result.toString()){vaultCardPalette(Core.obj("preview_category",result).getString("id"))}
-    // Radius scale: 28dp heroes/sheets, 24dp content cards, 18dp bubbles, capsule chips.
-    val shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp);val colors=CardDefaults.cardColors(containerColor=palette.first,contentColor=palette.second)
-    val body: @Composable ColumnScope.()->Unit={Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(28.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(palette.second))
-        if(showTrait)Text(result.optString("traitName"),fontFamily=Garamond,fontWeight=FontWeight.Medium,fontSize=24.sp)
-        Text("Variant and genotype",style=MaterialTheme.typography.bodySmall,color=palette.second.copy(alpha=0.8f))
-        Text("${result.optString("matchedSnp")}: ${result.optString("userGenotype")}",style=MaterialTheme.typography.titleMedium.copy(fontFamily=FontFamily.Monospace,fontFeatureSettings="tnum"))
-        val score=effectNumber(result.optDouble("riskScore"))
-        Text(when{uncertainEffectType(result)->"Association score $score";result.optString("effectType").equals("beta",ignoreCase=true)->"Your Beta $score";else->"Your OR $score"},style=MaterialTheme.typography.titleLarge.copy(fontFeatureSettings="tnum"))
-        if(uncertainEffectType(result))Text("Effect type unavailable in the catalog metadata.",style=MaterialTheme.typography.bodySmall)
-        Text(when(result.optString("riskLevel")){"increased"->"↑ Increased";"decreased"->"↓ Decreased";else->"● ${result.optString("riskLevel").replaceFirstChar{it.uppercase()}}"},fontWeight=FontWeight.Bold)
-        Text(evidence.getString("label"),style=MaterialTheme.typography.bodySmall)
-        Text("Association, not a diagnosis.",style=MaterialTheme.typography.bodySmall,color=palette.second.copy(alpha=0.8f))
-    }}
-    if(onClick!=null)Card(onClick=onClick,modifier=Modifier.fillMaxWidth(),shape=shape,colors=colors,content=body) else Card(Modifier.fillMaxWidth(),shape=shape,colors=colors,content=body)
+@Composable internal fun ResultCard(result: JSONObject, showTrait: Boolean=true, onClick: (()->Unit)?=null){
+    val uncertain = uncertainEffectType(result)
+    val info = remember(result.toString()) {
+        Core.obj("trait_card", json("result" to result, "uncertain" to uncertain))
+    }
+    val category = info.getString("category")
+    val (icon, tint) = when(category) {
+        "cardiometabolic" -> Icons.Default.FavoriteBorder to Color(0xFFAA3457)
+        "sleep_energy" -> Icons.Default.Bedtime to Color(0xFF374E99)
+        "appearance" -> Icons.Default.Visibility to Color(0xFF99461B)
+        "immune" -> Icons.Default.Shield to Color(0xFF006B65)
+        "brain_behavior" -> Icons.Default.Psychology to Color(0xFF67439B)
+        "body_composition" -> Icons.Default.AccessibilityNew to Color(0xFF22608F)
+        "nutrition" -> Icons.Default.Eco to Color(0xFF376637)
+        "medication" -> Icons.Default.Medication to Color(0xFF176877)
+        "reproductive" -> Icons.Default.Spa to Color(0xFF943B78)
+        else -> Icons.Default.AutoAwesome to Color(0xFF5D328A)
+    }
+    val ink = Color(0xFF282332)
+    val score = effectNumber(result.optDouble("riskScore"))
+    val effect = when {
+        uncertain -> "Association score $score"
+        result.optString("effectType").equals("beta",true) -> "β " + (if(result.optDouble("riskScore") > 0) "+" else "") + score
+        else -> "OR $score"
+    }
+    var expanded by remember(result.optInt("studyId")) { mutableStateOf(false) }
+    val cardModifier = if(onClick == null) Modifier else Modifier.clickable(onClick=onClick)
+    Card(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        colors=CardDefaults.cardColors(containerColor=androidx.compose.ui.graphics.lerp(Color.White,tint,0.10f),contentColor=ink)){
+        Column(cardModifier.fillMaxWidth().padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                Icon(icon,null,Modifier.size(22.dp),tint=tint)
+                Text(info.getString("label"),color=tint,style=MaterialTheme.typography.labelLarge)
+            }
+            if(showTrait) Text(result.optString("traitName"),fontFamily=Garamond,fontSize=25.sp,lineHeight=28.sp)
+            Text(info.getString("headline"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+            HorizontalDivider(color=tint.copy(alpha=0.18f))
+            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.weight(1f)){
+                    Text("Genotype",style=MaterialTheme.typography.bodySmall)
+                    Text(result.optString("userGenotype"),fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.titleLarge)
+                }
+                Column(Modifier.weight(1.35f)){
+                    Text("Estimated effect",style=MaterialTheme.typography.bodySmall)
+                    Text(effect,style=if(uncertain) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge)
+                }
+            }
+            Text("Variant  ${result.optString("matchedSnp")}",style=MaterialTheme.typography.bodyMedium)
+            if(uncertain) Text("Effect type unavailable in the catalog metadata.",style=MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Icon(Icons.AutoMirrored.Filled.FactCheck,null,Modifier.size(18.dp),tint=tint)
+                Text(info.getString("evidence"),style=MaterialTheme.typography.labelLarge)
+            }
+            if(!showTrait){
+                HorizontalDivider(color=tint.copy(alpha=0.18f))
+                Row(Modifier.fillMaxWidth().clickable(role=Role.Button){expanded=!expanded}.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text("What do these numbers mean?",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=tint)
+                    Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded)"Collapse" else "Expand",tint=tint)
+                }
+                if(expanded){
+                    val allele = result.optString("riskAllele")
+                    if(allele.isNotBlank() && allele!="null") Text("Reported effect allele  $allele",fontWeight=FontWeight.Medium)
+                    Text(info.getString("explanation"),style=MaterialTheme.typography.bodyMedium)
+                    Text(info.getString("guide"),style=MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun ResultsScreen(model: ExplorerModel,openVault: ()->Unit,export: (String,String)->Unit,importResults: ()->Unit){

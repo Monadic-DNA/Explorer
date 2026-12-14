@@ -487,12 +487,19 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** AI commentary on one matched result, as in the web's LLMCommentaryModal. */
     var commentary by mutableStateOf("")
     var commentaryStudyId by mutableIntStateOf(-1)
+    var explainingStudyId by mutableStateOf<Int?>(null)
+        private set
     fun commentary(study: JSONObject) = runScoped("Explaining with AI",TaskKind.AI) {
-        require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
-        requireAccess("Chat")
-        val accessions=similarStudies(study.optString("disease_trait"),5000)
-        val prompt=withContext(Dispatchers.Default){Core.obj("store_commentary_prompt",storeInput("studyId" to study.optInt("id"),"customization" to ((Core.call("user_context",profileData()) as String)+healthBlock(study.optString("disease_trait"))),"accessions" to accessions))}
-        commentaryStudyId=study.optInt("id");commentary=complete(prompt)
+        explainingStudyId=study.optInt("id")
+        try {
+            require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
+            requireAccess("Chat")
+            val accessions=similarStudies(study.optString("disease_trait"),5000)
+            val prompt=withContext(Dispatchers.Default){Core.obj("store_commentary_prompt",storeInput("studyId" to study.optInt("id"),"customization" to ((Core.call("user_context",profileData()) as String)+healthBlock(study.optString("disease_trait"))),"accessions" to accessions))}
+            commentaryStudyId=study.optInt("id");commentary=complete(prompt)
+        } finally {
+            explainingStudyId=null
+        }
     }
     /** Prepare a follow-up draft containing this study and its current explanation. */
     fun continueInChat(study: JSONObject){
