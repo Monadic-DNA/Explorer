@@ -242,7 +242,9 @@ struct HomeView<Results:View>:View{
         }
         }
         Text("Associations are not diagnoses or individual health predictions. Odds ratios are relative, not absolute risk; beta values describe trait changes.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote)).foregroundStyle(.secondary)
-    }.padding()}.vaultScreen().vaultTitle("Monadic DNA").navigationDestination(item:$topic) { name in results(name) }}
+    }.padding()}.vaultScreen().vaultTitle("Monadic DNA").navigationDestination(item:$topic) { name in
+        if name=="Interests" { DiscoveryInterests() } else { results(name) }
+    }}
 }
 
 /// A finished report presented as a document, with native share and the system print/PDF flow.
@@ -646,6 +648,7 @@ struct StudyView:View{
         if let result=match{
             Section {
                 ResultView(record:result,showTrait:false)
+                TraitNote(id:record.id)
                 DiscoveryShare(result:result,uncertain:uncertainEffectType(result))
                 let saved = store.isFavorite(record.id)
                 Button { store.setFavorite(record.id,save:!saved) } label: {
@@ -781,10 +784,11 @@ struct ResultsView:View{
     private var sortKey:String{["Catalog order":"catalog","Effect size":"effect","P-value":"pvalue"][sort] ?? "catalog"}
     private var weekly:Bool { topic == "Weekly digest" }
     private var journal:Bool { topic == "Journal" }
+    private var notes:Bool { topic=="Notes" }
     private var favorites:Bool { topic == "Favorites" }
-    private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)|\(favorites ? store.favoritesVersion : 0)" }
+    private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)|\(favorites ? store.favoritesVersion : notes ? store.notesVersion : 0)" }
     private var groupedRows:[(Record,Int)] {
-        if favorites { return rows.map { ($0,1) } }
+        if favorites || notes { return rows.map { ($0,1) } }
         var counts = Dictionary(grouping:rows,by:{$0.text("traitName")}).mapValues { $0.count }
         return rows.compactMap { record in
             counts.removeValue(forKey:record.text("traitName")).map { (record,$0) }
@@ -817,6 +821,7 @@ struct ResultsView:View{
             }
         } else {
             ForEach(groupedRows,id:\.0.id) { record,variants in
+                if notes { Text(verbatim:store.note(record.id)).lineLimit(3) }
                 matchButton(record)
                 if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
             }
@@ -826,7 +831,7 @@ struct ResultsView:View{
     var body:some View{List{
         Section{
             if !topic.isEmpty && store.dataUnlocked {
-                SectionCover(label:weekly ? "Sunday delivery" : journal || favorites ? "My discoveries" : "Explore your traits",
+                SectionCover(label:weekly ? "Sunday delivery" : journal || favorites || notes ? "My discoveries" : "Explore your traits",
                              title:journal ? "Discovery Journal" : topic,art:weekly ? "vault_home_owl_letter" : collectionImage(topic),compact:true)
             } else {
                 if store.vaultExists && !store.dataUnlocked {
@@ -854,8 +859,9 @@ struct ResultsView:View{
                     Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
                 }
                 if total == 0 && filter.isEmpty && direction=="All" && !topic.isEmpty {
-                    if !weekly && !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
-                    Text(weekly ? "No eligible discoveries this week. You can still explore all your saved matches." :
+                    if !notes && !weekly && !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
+                    Text(notes ? "Open a matched trait and tap Add a note to keep your thoughts here." :
+                         weekly ? "No eligible discoveries this week. You can still explore all your saved matches." :
                          journal ? "Visit Home to add your daily discovery to this journal." :
                          favorites ? "Open a matched trait and tap Add to Favorites to save it here." :
                          "No matches in this collection yet. Try another topic.")
@@ -1072,6 +1078,9 @@ struct YouView<Vault:View>:View{
         Section{Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional iCloud sync, and shared with your selected AI provider only when you allow it.")}
         if !store.dataUnlocked{Button("Unlock to edit",action:store.unlockSavedData).disabled(store.busy)}
         else {
+            NavigationLink { DiscoveryInterests() } label: {
+                IllustratedLabel(title:"Discovery interests",art:"traits")
+            }.listRowBackground(VaultStyle.peach)
             DisclosureGroup(isExpanded:$aboutOpen,content:{
                 ForEach(store.profileSchema){field in
                     let value=Binding<String>(get:{store.profileFields[field.key] ?? ""},set:{store.profileFields[field.key]=$0})

@@ -63,10 +63,10 @@ class DiscoveryHomeTest {
             }
         }
         ui.onNodeWithText("Good morning").assertIsDisplayed()
-        for (label in listOf("See my result","Favorites","Journal","Weekly digest","Nutrition","Sleep","Mind","Appearance","Fitness","Skin","Mood","Aging","View all","Ask about my DNA")) {
+        for (label in listOf("See my result","Favorites","Journal","Notes","Interests","Weekly digest","Nutrition","Sleep","Mind","Appearance","Fitness","Skin","Mood","Aging","View all","Ask about my DNA")) {
             ui.onNodeWithText(label,substring=true).performScrollTo().performClick()
         }
-        ui.runOnIdle { assertEquals(listOf("42","Favorites","Journal","Weekly digest","Nutrition","Sleep","Mind","Appearance","Fitness","Skin","Mood","Aging","","Chat"),links) }
+        ui.runOnIdle { assertEquals(listOf("42","Favorites","Journal","Notes","Interests","Weekly digest","Nutrition","Sleep","Mind","Appearance","Fitness","Skin","Mood","Aging","","Chat"),links) }
     }
 
     @Test fun collectionsSurviveReopeningAnEncryptedVault() {
@@ -130,5 +130,46 @@ class DiscoveryHomeTest {
             assertEquals(1080,image.width)
             assertEquals(1350,image.height)
         }
+    }
+
+    @Test fun canChooseTopicsAndReturnToSurpriseMe() {
+        var selected=setOf<String>()
+        ui.runOnIdle {
+            ui.activity.setContent {
+                VaultTheme {
+                    Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState())) {
+                        InterestPicker(emptySet(),false) { selected=it }
+                    }
+                }
+            }
+        }
+        for(label in listOf("Sleep","Women’s health","Save interests")) {
+            ui.onNodeWithText(label).performScrollTo().performClick()
+        }
+        ui.runOnIdle { assertEquals(setOf("Sleep","Women"),selected) }
+        ui.onNodeWithText("Surprise me").performScrollTo().performClick()
+        ui.onNodeWithText("Save interests").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(emptySet<String>(),selected) }
+    }
+
+    @Test fun notesCanBeSavedAndDeleted() {
+        val saved=androidx.compose.runtime.mutableStateOf("")
+        ui.runOnIdle {
+            ui.activity.setContent {
+                VaultTheme {
+                    Column(Modifier.systemBarsPadding()) {
+                        TraitNote(saved.value) { saved.value=it;true }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Add a note").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("My observation")
+        ui.onNodeWithText("Save note").performScrollTo().performClick()
+        ui.onNodeWithText("My observation").assertExists()
+        ui.onNodeWithText("Edit note").performClick()
+        ui.onNodeWithText("Delete note").performScrollTo().performClick()
+        ui.onNodeWithText("Delete").performClick()
+        ui.onNodeWithText("Add a note").assertExists()
     }
 }

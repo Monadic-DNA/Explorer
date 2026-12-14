@@ -382,3 +382,35 @@ fn discovery_caption_never_echoes_private_input() {
         if name.starts_with("Coffee") { assert!(caption.as_str().unwrap().contains("coffee")); }
     }
 }
+
+#[test]
+fn interests_mix_topics_and_notes_stay_out_of_results() {
+    let dir=temp("personal");
+    let store=open(&dir,8);
+    ok(store_import_genotype(store,DNA.as_bytes().to_vec(),"sample.txt".into()));
+    let studies = ["Menopause","Sleep duration","Sleep timing","Sleep quality","Sleep habits","Sleep levels","Walking pace","Coffee intake"]
+        .iter().enumerate().map(|(i,name)| json!({"id":i+1,"study_accession":format!("G{i}"),"study":"Sample",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    let page=|topic:&str| call("store_results_page",json!({"store":store,"topic":topic,"week":12})).unwrap();
+    call("store_interests",json!({"store":store,"topics":["Sleep"]})).unwrap();
+    let queue=call("store_notification_candidates",json!({"store":store})).unwrap();
+    for i in 0..4 {assert!(queue[i]["traitName"].as_str().unwrap().starts_with("Sleep"));}
+    assert!(!queue.to_string().contains("levels"));
+    let digest=ids(&page("Weekly digest"));
+    assert_eq!(digest.iter().filter(|id| (2..=5).contains(*id)).count(),2);
+    call("store_interests",json!({"store":store,"topics":["Women"]})).unwrap();
+    assert_eq!(call("store_daily_discovery",json!({"store":store,"day":1})).unwrap()["studyId"],1);
+    call("store_trait_note",json!({"store":store,"studyId":1,"body":"Private memory"})).unwrap();
+    assert_eq!(ids(&page("Notes")),vec![1]);
+    for topic in ["Notes","Journal","Weekly digest",""] { assert!(!page(topic).to_string().contains("Private memory")); }
+    store_close(store);
+    let reopened=open(&dir,8);
+    let input=json!({"store":reopened,"studyId":1});
+    assert_eq!(call("store_interests",input.clone()).unwrap(),json!(["Women"]));
+    assert_eq!(call("store_trait_note",input.clone()).unwrap(),"Private memory");
+    call("store_trait_note",json!({"store":reopened,"studyId":1,"body":""})).unwrap();
+    assert_eq!(call("store_trait_note",input).unwrap(),"");
+    assert_eq!(call("store_interests",json!({"store":reopened,"topics":[]})).unwrap(),json!([]));
+    store_close(reopened);
+}

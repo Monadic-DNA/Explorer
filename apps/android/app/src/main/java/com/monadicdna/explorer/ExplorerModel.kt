@@ -543,6 +543,32 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
             Core.obj("store_results_page",input)
         }
     }
+    var notesVersion by mutableIntStateOf(0)
+        private set
+    fun note(id:Int):String = if(!dataUnlocked) "" else
+        Core.call("store_trait_note",storeInput("studyId" to id)) as String
+
+    fun saveNote(id:Int,body:String):Boolean {
+        if(!dataUnlocked) return false
+        return try {
+            Core.call("store_trait_note",storeInput("studyId" to id,"body" to body))
+            notesVersion++
+            true
+        } catch(e:Exception) { error=e.message; false }
+    }
+
+    fun interests():Set<String> {
+        val names=Core.arr("store_interests",storeInput())
+        return (0 until names.length()).map { names.getString(it) }.toSet()
+    }
+
+    fun saveInterests(names:Set<String>) = run("Updating discoveries") {
+        Core.call("store_interests",storeInput("topics" to JSONArray(names.toList())))
+        resultsVersion++
+        refreshTraitNotifications()
+        notice="Discovery interests saved on this device."
+    }
+
     var favoritesVersion by mutableIntStateOf(0)
         private set
 

@@ -3,6 +3,11 @@ package com.monadicdna.explorer
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +28,9 @@ import org.json.JSONObject
 
 private val personal = listOf(
     Triple("Favorites", R.drawable.vault_dial_favorites, rose),
-    Triple("Journal", R.drawable.vault_dial_journal, lilac)
+    Triple("Journal", R.drawable.vault_dial_journal, lilac),
+    Triple("Notes", R.drawable.vault_dial_notes, sage),
+    Triple("Interests", R.drawable.vault_dial_traits, peach)
 )
 
 private val topics = listOf(
@@ -119,12 +126,19 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
 }
 
 @Composable internal fun CompanionOwl(modifier:Modifier = Modifier, holding:Int? = null) {
-    var hour by remember { mutableIntStateOf(LocalDateTime.now().hour) }
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    val hour = now.hour
+    val season = when(now.monthValue) {
+        in 3..5 -> R.drawable.vault_home_owl_spring
+        in 6..8 -> R.drawable.vault_home_owl_summer
+        in 9..11 -> R.drawable.vault_home_owl_autumn
+        else -> R.drawable.vault_home_owl_winter
+    }
     var blink by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
-            hour = LocalDateTime.now().hour
+            now = LocalDateTime.now()
         }
     }
     val daylight = hour in 5..17
@@ -147,6 +161,7 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
         animationSpec=infiniteRepeatable(tween(2300), RepeatMode.Reverse), label="Breathing")
     Box(modifier.graphicsLayer { translationY = -lift.value.dp.toPx() }) {
         Image(painterResource(pose),null,Modifier.fillMaxSize())
+        Image(painterResource(season),null,Modifier.matchParentSize())
         if(holding!=null) Image(painterResource(holding),null,Modifier.matchParentSize())
     }
 }
@@ -175,5 +190,69 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
                 }
             }
         }
+    }
+}
+
+@Composable internal fun InterestPicker(initial:Set<String>,busy:Boolean,save:(Set<String>)->Unit) {
+    var picks by remember(initial) { mutableStateOf(initial) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text("What fascinates you?",fontFamily=Garamond,fontSize=29.sp,lineHeight=32.sp,modifier=Modifier.weight(1f))
+        CompanionOwl(Modifier.size(80.dp))
+    }
+    Text("Pick topics for daily discoveries and your weekly digest. Your owl will mix in a few surprises.")
+    Text("Your choices stay in this device’s vault. Daily alerts may show trait names on your lock screen.",style=MaterialTheme.typography.bodySmall)
+    val options=topics + listOf(Triple("Women",R.drawable.vault_dial_you,rose),Triple("Surprise",R.drawable.vault_dial_overview,lilac))
+    for((key,image,color) in options) {
+        val surprise=key=="Surprise"
+        val selected=if(surprise) picks.isEmpty() else key in picks
+        val label=when(key) {
+            "Women" -> "Women’s health"
+            "Surprise" -> "Surprise me"
+            "Aging" -> "Healthy aging"
+            "Nutrition" -> "Nutrition & caffeine"
+            else -> key
+        }
+        Surface(color=if(selected) color else ivory,shape=RoundedCornerShape(18.dp)) {
+            Row(Modifier.fillMaxWidth().toggleable(value=selected,role=Role.Checkbox) {
+                picks=when { surprise -> emptySet(); selected -> picks-key; else -> picks+key }
+            }.padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                Image(painterResource(image),null,Modifier.size(42.dp))
+                Text(label,Modifier.weight(1f).padding(horizontal=10.dp),style=MaterialTheme.typography.titleMedium)
+                Checkbox(checked=selected,onCheckedChange=null)
+            }
+        }
+    }
+    Button(onClick={save(picks)},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("Save interests") }
+}
+
+@Composable internal fun TraitNote(saved:String,save:(String)->Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(saved) }
+    if(saved.isNotEmpty()) Text(saved,maxLines=3,overflow=TextOverflow.Ellipsis)
+    OutlinedButton(onClick={draft=saved;open=true}) {
+        Image(painterResource(R.drawable.vault_dial_notes),null,Modifier.size(26.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if(saved.isBlank()) "Add a note" else "Edit note")
+    }
+    if(open) Dialog(onDismissRequest={open=false}) {
+        var deleting by remember { mutableStateOf(false) }
+        Surface(shape=RoundedCornerShape(24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("My note",Modifier.weight(1f),fontFamily=Garamond,fontSize=28.sp)
+                    CompanionOwl(Modifier.size(76.dp),R.drawable.vault_home_owl_pencil)
+                }
+                Text("Encrypted on this device. Notes stay out of AI requests and share cards.",style=MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value=draft,onValueChange={draft=it},minLines=3,maxLines=7,label={Text("What comes to mind?")})
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick={open=false}) { Text("Cancel") }
+                    Button(enabled=draft.isNotBlank(),onClick={if(save(draft)) open=false}) { Text("Save note") }
+                }
+                if(saved.isNotEmpty()) TextButton(onClick={deleting=true}) { Text("Delete note",color=MaterialTheme.colorScheme.error) }
+            }
+        }
+        if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text("Delete this note?")},
+            confirmButton={TextButton(onClick={if(save("")) open=false}){Text("Delete")}},
+            dismissButton={TextButton(onClick={deleting=false}){Text("Cancel")}})
     }
 }

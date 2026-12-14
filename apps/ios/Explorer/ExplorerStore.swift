@@ -509,6 +509,30 @@ import UIKit
         let page=try await Task.detached{[input] in try Core.object("store_results_page",input)}.value
         return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0)
     }
+    @Published private(set) var notesVersion = 0
+    func note(_ id:Int) -> String {
+        guard dataUnlocked else { return "" }
+        return (try? Core.call("store_trait_note",storeInput(["studyId":id])) as? String) ?? ""
+    }
+    func saveNote(_ id:Int,body:String) -> Bool {
+        guard dataUnlocked else { return false }
+        do {
+            _ = try Core.call("store_trait_note",storeInput(["studyId":id,"body":body]))
+            notesVersion += 1
+            return true
+        } catch { self.error=error.localizedDescription; return false }
+    }
+    func interests() throws -> Set<String> {
+        Set(try Core.call("store_interests",storeInput()) as? [String] ?? [])
+    }
+    func saveInterests(_ names:Set<String>) {
+        work("Updating discoveries") {
+            _ = try Core.call("store_interests",self.storeInput(["topics":Array(names)]))
+            self.resultsVersion += 1
+            try await self.refreshTraitNotifications()
+            self.notice="Discovery interests saved on this device."
+        }
+    }
     @Published private(set) var favoritesVersion = 0
     func isFavorite(_ id:Int) -> Bool {
         guard dataUnlocked else { return false }

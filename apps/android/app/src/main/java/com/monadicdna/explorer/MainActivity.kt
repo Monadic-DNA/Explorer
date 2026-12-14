@@ -312,6 +312,9 @@ private fun reportedEffectLabel(record:JSONObject):String{
                     Spacer(Modifier.width(8.dp))
                     Text(if(favorite) "Remove from Favorites" else "Add to Favorites")
                 }
+                if(model.dataUnlocked) key(studyId,model.notesVersion) {
+                    TraitNote(model.note(studyId)) { body -> model.saveNote(studyId,body) }
+                }
                 DiscoveryShare(result,uncertainEffectType(result))
                 if(!model.shareResultsWithLLM)Consent(model)
                 if(model.explainingStudyId==studyId){
@@ -437,11 +440,19 @@ private fun reportedEffectLabel(record:JSONObject):String{
     var topic by remember(initialTopic){mutableStateOf(initialTopic)}
     var filter by remember{mutableStateOf("")};var direction by remember{mutableStateOf("All")};var sort by remember{mutableStateOf("Catalog order")}
     // Pages come from the Rust session, which filters and sorts; only visible pages are held here.
+    if(initialTopic=="Interests" && model.dataUnlocked) {
+        ScreenColumn {
+            val selected=remember(model.resultsVersion){model.interests()}
+            InterestPicker(selected,model.busy){model.saveInterests(it)}
+        }
+        return
+    }
+    val notes = topic=="Notes"
     val weekly = topic == "Weekly digest"
     val journal = topic == "Journal"
     val favorites = topic == "Favorites"
     val art = collectionArt(topic)
-    val query = listOf(topic,filter,direction,sort,model.resultsVersion,if(favorites) model.favoritesVersion else 0)
+    val query = listOf(topic,filter,direction,sort,model.resultsVersion,if(favorites) model.favoritesVersion else if(notes) model.notesVersion else 0)
     var rows by remember(query){mutableStateOf(emptyList<JSONObject>())}
     var total by remember(query){mutableIntStateOf(-1)}
     val sortKey=mapOf("Catalog order" to "catalog","Effect size" to "effect","P-value" to "pvalue")[sort]!!
@@ -455,7 +466,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
         if(art != null && model.dataUnlocked) {
-            SectionCover(if(weekly) "Sunday delivery" else if(journal || favorites) "My discoveries" else "Explore your traits",
+            SectionCover(if(weekly) "Sunday delivery" else if(journal || favorites || notes) "My discoveries" else "Explore your traits",
                 if(journal) "Discovery Journal" else topic,art,compact=true)
         } else {
             if(!model.dataUnlocked && model.dataVault.exists) SectionCover("Vault locked","Your matches",R.drawable.vault_dial_matches,compact=true)
@@ -488,8 +499,9 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 }
             }
             if(total==0 && filter.isBlank() && direction=="All" && art!=null) {
-                if(!weekly && !favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
+                if(!notes && !weekly && !favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
                 Text(when {
+                    notes -> "Open a matched trait and tap Add a note to keep your thoughts here."
                     weekly -> "No eligible discoveries this week. You can still explore all your saved matches."
                     journal -> "Visit Home to add your daily discovery to this journal."
                     favorites -> "Open a matched trait and tap Add to Favorites to save it here."
@@ -499,13 +511,17 @@ private fun reportedEffectLabel(record:JSONObject):String{
             else if(!weekly && !journal && total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=16.dp)){
                 // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
-                val grouped=if(journal || favorites) rows.map { it to 1 } else rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
+                val grouped=if(journal || favorites || notes) rows.map { it to 1 } else rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
                 items(grouped,key={pair->if(journal) pair.first.getLong("journalDay") else pair.first.optInt("studyId")}){entry->
                     val (result,variants)=entry
                     if(journal) {
                         val date=java.time.LocalDate.ofEpochDay(result.getLong("journalDay"))
                         Text(date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)),
                             style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(vertical=8.dp))
+                    }
+                    if(notes && model.dataUnlocked) {
+                        val note=remember(result,model.notesVersion){model.note(result.getInt("studyId"))}
+                        Text(note,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,modifier=Modifier.padding(vertical=8.dp))
                     }
                     ResultCard(result){
                         val id=result.getInt("studyId")
@@ -1147,6 +1163,16 @@ private fun reportArt(title:String) = when(title.removeSuffix(" report")){
     Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional Google Drive sync, and shared with your selected AI provider only when you allow it.",style=MaterialTheme.typography.bodySmall)
     if(!model.dataUnlocked){OutlinedButton(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock to edit")}}
     else {
+        var interestsOpen by remember { mutableStateOf(false) }
+        IllustratedLink("Discovery interests",R.drawable.vault_dial_traits,peach){interestsOpen=true}
+        if(interestsOpen) androidx.compose.ui.window.Dialog(onDismissRequest={interestsOpen=false}) {
+            Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    InterestPicker(remember{model.interests()},model.busy) { model.saveInterests(it); interestsOpen=false }
+                    TextButton(onClick={interestsOpen=false}) { Text("Cancel") }
+                }
+            }
+        }
         // Personalization is collapsed by default, so Health and Your data are visible without scrolling.
         var aboutOpen by remember{mutableStateOf(false)}
         Row(Modifier.fillMaxWidth().toggleable(value=aboutOpen,role=Role.Button,onValueChange={aboutOpen=it}).padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){

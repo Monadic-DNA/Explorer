@@ -24,6 +24,7 @@ CREATE INDEX IF NOT EXISTS results_level ON results(risk_level);
 CREATE INDEX IF NOT EXISTS results_effect ON results(effect_rank DESC);
 CREATE INDEX IF NOT EXISTS results_p ON results(p_mlog DESC);
 -- Personal collections are local to this encrypted vault. A catalog ID can be reassigned.
+CREATE TABLE IF NOT EXISTS trait_notes (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS favorites (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS journal (day INTEGER PRIMARY KEY, id INTEGER NOT NULL, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customization (field TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL, device TEXT NOT NULL);
@@ -121,7 +122,7 @@ pub fn import_genotype(handle: u64, bytes: Vec<u8>, file_name: &str) -> Result<V
     with(handle, |store| {
         let tx = store.conn.transaction().map_err(sql)?;
         if meta(&tx, "fileHash")?.as_deref() != Some(hash.as_str()) {
-            tx.execute_batch("DELETE FROM favorites; DELETE FROM journal;").map_err(sql)?;
+            tx.execute_batch("DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes;").map_err(sql)?;
         }
         tx.execute("DELETE FROM genotypes", []).map_err(sql)?;
         {
@@ -183,15 +184,23 @@ fn all_rows(conn: &Connection) -> Result<Vec<Value>, String> { rows(conn, "SELEC
 
 /// A small rotating notification queue. Hosts persist only these IDs and trait names outside the vault.
 fn notification_candidates(conn: &Connection, input: &Value) -> Result<Value, String> {
-    let mut statement = conn.prepare(
-        "SELECT study_id, trait FROM (
+    let preference = interest_filter(conn)?;
+    let candidates = "SELECT study_id, trait FROM (
             SELECT study_id, trait, ROW_NUMBER() OVER (
                 PARTITION BY trait COLLATE NOCASE
                 ORDER BY COALESCE(p_mlog, 0) DESC, effect_rank DESC, study_id
             ) AS position
             FROM results WHERE trim(trait) <> '' AND lower(trait) NOT LIKE '%level%'
-        ) WHERE position = 1 ORDER BY RANDOM() LIMIT 30"
-    ).map_err(sql)?;
+        ) WHERE position = 1";
+    // Randomize within each pool, leaving every fifth slot for a different topic.
+    let query = if let Some(condition) = preference {
+        format!("WITH pool AS (SELECT study_id, trait, ({condition}) AS preferred FROM ({candidates})),
+            ranked AS (SELECT *, row_number() OVER (PARTITION BY preferred ORDER BY random()) AS n FROM pool)
+            SELECT study_id, trait FROM ranked ORDER BY CASE WHEN preferred THEN n ELSE n*4 END, preferred DESC LIMIT 30")
+    } else {
+        format!("{candidates} ORDER BY RANDOM() LIMIT 30")
+    };
+    let mut statement = conn.prepare(&query).map_err(sql)?;
     let rows = statement.query_map([], |r| Ok(json!({
         "studyId": r.get::<_, i64>(0)?,
         "traitName": r.get::<_, String>(1)?
@@ -252,9 +261,20 @@ fn daily_discovery(conn: &Connection, input: &Value) -> Result<Value, String> {
     if discovery.is_none() {
         // With notifications off, rotate locally without saving a queue outside the vault.
         let eligible = "trim(trait)<>'' AND lower(trait) NOT LIKE '%level%'";
-        let count: i64 = conn.query_row(&format!("SELECT count(*) FROM results WHERE {eligible}"), [], |r| r.get(0)).map_err(sql)?;
-        if count == 0 { return Ok(Value::Null); }
-        discovery = rows(conn, &format!("SELECT row FROM results WHERE {eligible} ORDER BY study_id LIMIT 1 OFFSET ?1"), [day.rem_euclid(count)])?.pop();
+        let mut filters = Vec::new();
+        if let Some(preferred) = interest_filter(conn)? {
+            let extra = if day.rem_euclid(5)==4 { "NOT" } else { "" };
+            filters.push(format!("{eligible} AND {extra} ({preferred})"));
+        }
+        filters.push(eligible.to_string());
+        for filter in filters {
+            let count: i64 = conn.query_row(&format!("SELECT count(*) FROM results WHERE {filter}"), [], |r| r.get(0)).map_err(sql)?;
+            if count > 0 {
+                discovery = rows(conn, &format!("SELECT row FROM results WHERE {filter} ORDER BY study_id LIMIT 1 OFFSET ?1"), [day.rem_euclid(count)])?.pop();
+                break;
+            }
+        }
+        if discovery.is_none() { return Ok(Value::Null); }
     }
     let row = discovery.unwrap_or(Value::Null);
     let name = text(&row, "traitName");
@@ -273,6 +293,7 @@ fn daily_discovery(conn: &Connection, input: &Value) -> Result<Value, String> {
 
 fn topic_terms(topic: &str) -> &'static [&'static str] {
     match topic {
+        "Women" => &["menopause","menarche","menstrual","ovarian","endometriosis","polycystic ovary","pcos","pregnancy","uterine","breast cancer","premenstrual"],
         "Fitness" => &["fitness","physical activity","exercise","grip strength","muscle strength","walking pace","endurance","aerobic","vo2"],
         "Skin" => &["skin","acne","eczema","freckle","sunburn","tanning","wrinkle","rosacea"],
         "Mood" => &["mood","happiness","well-being","wellbeing","depression","depressive","anxiety","positive affect","stress response"],
@@ -283,6 +304,52 @@ fn topic_terms(topic: &str) -> &'static [&'static str] {
         "Appearance" => &["hair","skin","eye color","eye colour","freckle","baldness","pigment","facial","tanning"],
         _ => &[],
     }
+}
+
+// Only static terms from topic_terms enter SQL, never preference strings.
+fn topic_filter(terms: impl Iterator<Item=&'static str>) -> Option<String> {
+    let clauses = terms.map(|term| match term {
+        "aging" => "' ' || lower(trait) GLOB '*[^a-z]aging*'".to_owned(),
+        _ => format!("instr(lower(trait),'{term}')>0"),
+    }).collect::<Vec<_>>();
+    (!clauses.is_empty()).then(|| clauses.join(" OR "))
+}
+
+fn interests(conn: &Connection, input: &Value) -> Result<Value,String> {
+    if let Some(topics) = input["topics"].as_array() {
+        let mut names = std::collections::BTreeSet::new();
+        for value in topics {
+            let name = value.as_str().ok_or("Invalid interest")?;
+            if topic_terms(name).is_empty() { return Err("Unknown interest".into()); }
+            names.insert(name);
+        }
+        set_meta(conn, "discovery_interests", &json!(names).to_string())?;
+    }
+    let raw = meta(conn, "discovery_interests")?.unwrap_or_else(|| "[]".into());
+    serde_json::from_str(&raw).map_err(|_| "Invalid interests".into())
+}
+
+fn interest_filter(conn:&Connection) -> Result<Option<String>,String> {
+    let topics = interests(conn,&Value::Null)?;
+    Ok(topic_filter(array(&topics).iter().flat_map(|v| topic_terms(v.as_str().unwrap_or("")).iter().copied())))
+}
+
+fn trait_note(conn:&Connection, input:&Value) -> Result<Value,String> {
+    let id = input["studyId"].as_i64().ok_or("Missing study ID")?;
+    if let Some(body) = input["body"].as_str() {
+        let body = body.trim();
+        if body.is_empty() {
+            conn.execute("DELETE FROM trait_notes WHERE id=?1",[id]).map_err(sql)?;
+        } else {
+            let count = conn.execute("INSERT OR REPLACE INTO trait_notes(id,trait_name,accession,body)
+                SELECT study_id,trait,coalesce(json_extract(row,'$.gwasId'),''),?2 FROM results WHERE study_id=?1",
+                params![id,body]).map_err(sql)?;
+            if count==0 { return Err("This match is no longer available.".into()); }
+        }
+    }
+    let query = format!("SELECT body FROM trait_notes s JOIN results ON {SAVED_MATCH} WHERE s.id=?1");
+    let note:Option<String> = conn.query_row(&query,[id],|r| r.get(0)).optional().map_err(sql)?;
+    Ok(json!(note.unwrap_or_default()))
 }
 
 const SAVED_MATCH: &str = "s.id=study_id AND s.trait_name=trait AND s.accession=coalesce(json_extract(row,'$.gwasId'),'')";
@@ -303,23 +370,29 @@ fn favorite(conn: &Connection, input: &Value) -> Result<Value, String> {
     conn.query_row(&query, [id], |r| r.get::<_, bool>(0)).map(|v| json!(v)).map_err(sql)
 }
 
-/// Keep just three IDs in memory. Ranking distinct names keeps a common trait
+/// Keep at most three IDs per pool in memory. Ranking distinct names keeps a common trait
 /// with many variants from crowding out the rest of the week's discoveries.
 fn weekly_digest(conn: &Connection, week: i64) -> Result<Value, String> {
     use std::hash::{Hash, Hasher};
-    let mut query = conn.prepare("SELECT min(study_id) FROM results
+    let preferred = interest_filter(conn)?.unwrap_or_else(|| "0".into());
+    let mut query = conn.prepare(&format!("SELECT min(study_id), ({preferred}) FROM results
         WHERE trim(trait)<>'' AND lower(trait) NOT LIKE '%level%'
-        GROUP BY trait COLLATE NOCASE").map_err(sql)?;
-    let mut picks = std::collections::BinaryHeap::new();
-    for id in query.query_map([], |row| row.get::<_, i64>(0)).map_err(sql)? {
-        let id = id.map_err(sql)?;
+        GROUP BY trait COLLATE NOCASE")).map_err(sql)?;
+    let mut pools = [std::collections::BinaryHeap::new(),std::collections::BinaryHeap::new()];
+    for item in query.query_map([], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,bool>(1)?))).map_err(sql)? {
+        let (id,preferred) = item.map_err(sql)?;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         (week, id).hash(&mut hash);
-        picks.push((hash.finish(), id));
-        if picks.len() > 3 { picks.pop(); }
+        let pool = &mut pools[preferred as usize];
+        pool.push((hash.finish(), id));
+        if pool.len() > 3 { pool.pop(); }
     }
+    let [other,matched] = pools;
+    let mut picks = matched.into_sorted_vec();
+    if !other.is_empty() { picks.truncate(2); }
+    picks.extend(other.into_sorted_vec());
     let mut entries = Vec::new();
-    for (_, id) in picks.into_sorted_vec() {
+    for (_, id) in picks.into_iter().take(3) {
         entries.extend(rows(conn, "SELECT row FROM results WHERE study_id=?1", [id])?);
     }
     Ok(json!({"total":entries.len(),"rows":entries,"count":result_count(conn)?}))
@@ -335,17 +408,11 @@ fn page(store: &Store, input: &Value) -> Result<Value, String> {
     let limit = input["limit"].as_i64().unwrap_or(100).clamp(1, 500);
     let offset = input["offset"].as_i64().unwrap_or(0).max(0);
     let mut condition = String::from("(?1='' OR instr(lower(trait),?1)>0) AND (?2='' OR ?2='all' OR risk_level=?2)");
-    let terms = topic_terms(text(input, "topic"));
-    if !terms.is_empty() {
-        // Interpolate only static keyword literals from topic_terms.
-        let clauses = terms.iter().map(|&term| match term {
-            // Avoid classifying imaging studies as aging.
-            "aging" => "' ' || lower(trait) GLOB '*[^a-z]aging*'".to_owned(),
-            _ => format!("instr(lower(trait),'{term}')>0"),
-        }).collect::<Vec<_>>();
-        condition.push_str(&format!(" AND ({})", clauses.join(" OR ")));
+    if let Some(clause) = topic_filter(topic_terms(text(input, "topic")).iter().copied()) {
+        condition.push_str(&format!(" AND ({clause})"));
     }
     let (source, fields, order) = match text(input, "topic") {
+        "Notes" => (format!("trait_notes s JOIN results ON {SAVED_MATCH}"), "row", order),
         "Favorites" => (format!("favorites s JOIN results ON {SAVED_MATCH}"), "row", order),
         "Journal" => (format!("journal s JOIN results ON {SAVED_MATCH}"), "json_set(row,'$.journalDay',s.day)", "s.day DESC"),
         _ => ("results".to_string(), "row", order),
@@ -406,7 +473,7 @@ fn import_results(store: &Store, input: &Value) -> Result<Value, String> {
     results::validate_snapshot(&json!({"version":1,"results":rows}))?;
     let tx = store.conn.unchecked_transaction().map_err(sql)?;
     // As before, importing a results file replaces the saved results.
-    tx.execute_batch("DELETE FROM results; DELETE FROM favorites; DELETE FROM journal;").map_err(sql)?;
+    tx.execute_batch("DELETE FROM results; DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes;").map_err(sql)?;
     upsert(&tx, rows, "imported")?;
     touch(&tx, "imported-results")?;
     touch(&tx, "results")?;
@@ -473,6 +540,8 @@ pub fn dispatch(op: &str, input: &Value) -> Result<Value, String> {
         "store_results_page" => page(store, input),
         "store_result" => rows(&store.conn, "SELECT row FROM results WHERE study_id=?1", [input["studyId"].as_i64().unwrap_or(-1)]).map(|mut r| r.pop().unwrap_or(Value::Null)),
         "store_notification_candidates" => notification_candidates(&store.conn, input),
+        "store_trait_note" => trait_note(&store.conn,input),
+        "store_interests" => interests(&store.conn,input),
         "store_favorite" => favorite(&store.conn, input),
         "store_daily_discovery" => daily_discovery(&store.conn, input),
         "store_result_count" => result_count(&store.conn).map(|n| json!(n)),

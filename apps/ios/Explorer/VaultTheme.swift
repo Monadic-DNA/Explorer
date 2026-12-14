@@ -63,7 +63,9 @@ struct SectionCover: View {
                 Text(title).font(VaultStyle.heading(compact ? 26 : 32)).fixedSize(horizontal:false,vertical:true)
             }
             Spacer(minLength:0)
-            if art == "vault_home_owl_letter" {
+            if art == "vault_dial_notes" {
+                CompanionOwl(holding:"pencil").frame(width:88)
+            } else if art == "vault_home_owl_letter" {
                 CompanionOwl(holding:"letter").frame(width:88)
             } else if art == "vault_dial_journal" || art == "vault_dial_favorites" {
                 CompanionOwl(holding:art == "vault_dial_journal" ? "journal" : "favorites").frame(width:88)

@@ -82,3 +82,25 @@ icon('coffee',circle(93,70,16,cream)+circle(93,70,10,gold)
      +path('M30 98H102Q96 106 84 106H47Q35 106 30 98Z',rose)
      +path('M52 47C40 39 65 36 51 28M70 47C57 40 82 37 70 26')
      +star(65,74,14,ink),gold)
+
+# Accessories use the owl's local coordinates. Leave its wings clear for the book and letter.
+scarf = path('M115 129L136 124L155 161L133 171Z',rose)
+scarf += path('M132 171l3 7m4-10 3 7m4-10 3 7m3-10 4 6M131 160l18-9')
+scarf += path('M51 119Q95 141 139 118L143 133Q98 157 47 134Z',rose)
+scarf += path('M58 123l-2 13m20-7-1 12m19-10v12m20-14 1 12m16-19 4 13','none',cream,4)
+def flower(x,y,r):
+    petals=''.join(circle(x+r*math.cos(i*math.pi/3),y+r*math.sin(i*math.pi/3),r*.72,rose) for i in range(6))
+    return petals+circle(x,y,r*.72,gold)
+flowers=path('M60 76Q20 80 23 53Q47 52 60 76M58 72Q44 38 79 44Q78 63 58 72',sage)
+flowers+=flower(55,71,11)+flower(78,67,6)
+glasses=path('M48 99L28 86M138 99L154 86M89 100Q93 95 97 100','none',ink,5)
+for x in [72,114]:
+    glasses+=circle(x,103,19,gold)+circle(x,103,15,ink)+path(f'M{x-9} 104l10 -10m-6 17 13-13','none',cream,3)
+def leaf(x,y,a):
+    return f'<g transform="translate({x} {y}) rotate({a})">'+path('M0 0Q-31 -12 -8 -39Q12 -22 0 0Z','#eb9861')+path('M3 7L-8 -29M-4 -14L-12 -19M-4 -10L2 -18')+'</g>'
+leaves=leaf(39,135,-48)+leaf(156,53,56)+leaf(201,149,35)
+pencil=group(-37,path('M62 27H78V94L70 113L62 94Z',gold)+path('M62 27Q70 17 78 27V42H62Z',rose)+path('M62 94H78L70 113Z',cream)+path('M67 106H73L70 113Z',ink)+path('M70 45V92'))
+icon('notes',pencil+star(95,48,12,ink),sage)
+for key,shape in [('winter',scarf),('spring',flowers),('summer',glasses),('autumn',leaves),('pencil',f'<g transform="translate(34 100) scale(.76)">{pencil}</g>'+wings)]:
+    layer=owl.splitlines()[0]+'\n<g transform="translate(33 53) scale(.60)">'+shape+'</g>\n</svg>\n'
+    (art/f'home-owl-{key}.svg').write_text(layer)

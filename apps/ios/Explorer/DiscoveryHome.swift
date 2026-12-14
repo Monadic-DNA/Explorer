@@ -2,6 +2,7 @@ import SwiftUI
 
 
 func collectionImage(_ topic:String) -> String {
+    if topic=="Interests" { return "vault_dial_traits" }
     let prefix = ["Nutrition","Sleep","Mind","Appearance"].contains(topic) ? "vault_home_" : "vault_dial_"
     return prefix + topic.lowercased()
 }
@@ -15,10 +16,13 @@ struct CompanionOwl: View {
     var body: some View {
         TimelineView(.everyMinute) { clock in
             let hour = Calendar.current.component(.hour,from:clock.date)
+            let month = Calendar(identifier:.gregorian).component(.month,from:clock.date)
+            let season = ["winter","spring","summer","autumn"][(month % 12)/3]
             let awake = (5..<18).contains(hour)
             let pose = !awake ? "" : blinking && !reduced ? "_blink" : hour < 12 ? "_morning" : "_afternoon"
             Image("vault_home_owl" + pose).resizable().scaledToFit()
                 .overlay {
+                    Image("vault_home_owl_" + season).resizable().scaledToFit()
                     if let holding { Image("vault_home_owl_" + holding).resizable().scaledToFit() }
                 }
                 .accessibilityHidden(true)
@@ -96,7 +100,7 @@ struct DiscoveryHome: View {
                 store.openTraitNotification(daily.id)
             }
         }
-        collectionGrid([("Favorites",VaultStyle.rose),("Journal",VaultStyle.lavender)])
+        collectionGrid([("Favorites",VaultStyle.rose),("Journal",VaultStyle.lavender),("Notes",VaultStyle.sage),("Interests",VaultStyle.peach)])
         Button { results("Weekly digest") } label: {
             HStack(spacing:12) {
                 CompanionOwl(holding:"letter").frame(width:64)
@@ -291,5 +295,100 @@ struct DiscoveryPostcard: View {
             Rectangle().fill(ink).frame(width:320,height:1).position(x:180,y:374)
             footer
         }.frame(width:360,height:450).multilineTextAlignment(.center).foregroundStyle(ink)
+    }
+}
+
+struct DiscoveryInterests:View {
+    @EnvironmentObject private var store:ExplorerStore
+    @State private var picks=Set<String>()
+    @State private var loaded=false
+    private let choices=[
+        ("Nutrition","Nutrition & caffeine"),("Sleep","Sleep"),("Mind","Mind"),
+        ("Appearance","Appearance"),("Fitness","Fitness"),("Skin","Skin"),
+        ("Mood","Mood"),("Aging","Healthy aging"),("Women","Women’s health"),("Surprise","Surprise me")
+    ]
+    private func art(_ key:String) -> String {
+        if key=="Women" { return "vault_dial_you" }
+        if key=="Surprise" { return "vault_dial_overview" }
+        return collectionImage(key)
+    }
+    var body:some View {
+        List {
+            if !store.dataUnlocked {
+                Button("Unlock saved data",action:store.unlockSavedData)
+            } else {
+                HStack {
+                    Text("What fascinates you?").font(VaultStyle.heading(29))
+                    Spacer()
+                    CompanionOwl().frame(width:80)
+                }
+                Text("Pick topics for daily discoveries and your weekly digest. Your owl will mix in a few surprises.")
+                Text("Your choices stay in this device’s vault. Daily alerts may show trait names on your lock screen.").font(.footnote)
+                ForEach(choices,id:\.0) { key,label in
+                    let checked = key=="Surprise" ? picks.isEmpty : picks.contains(key)
+                    Button {
+                        if key=="Surprise" { picks.removeAll() }
+                        else if checked { picks.remove(key) }
+                        else { picks.insert(key) }
+                    } label: {
+                        HStack {
+                            Image(art(key)).resizable().scaledToFit().frame(width:42).accessibilityHidden(true)
+                            Text(label)
+                            Spacer()
+                            Image(systemName:checked ? "checkmark.circle.fill" : "circle")
+                        }
+                    }.accessibilityValue(checked ? "Selected" : "Unselected")
+                        .listRowBackground(checked ? VaultStyle.lavender : VaultStyle.canvas)
+                }
+                Button("Save interests"){store.saveInterests(picks)}.buttonStyle(.borderedProminent).disabled(!loaded || store.busy)
+            }
+        }.vaultScreen().navigationTitle("Discovery interests")
+        .task(id:store.dataUnlocked) {
+            loaded=false
+            picks.removeAll()
+            guard store.dataUnlocked else { return }
+            do { picks=try store.interests(); loaded=true }
+            catch { store.error=error.localizedDescription }
+        }
+    }
+}
+
+struct TraitNote:View {
+    @EnvironmentObject private var store:ExplorerStore
+    let id:Int
+    @State private var open=false
+    @State private var draft=""
+    @State private var deleting=false
+
+    var body:some View {
+        let saved=store.note(id)
+        if !saved.isEmpty { Text(verbatim:saved).lineLimit(3) }
+        Button { draft=saved;open=true } label: {
+            Label(saved.isEmpty ? "Add a note" : "Edit note",systemImage:"square.and.pencil")
+        }.sheet(isPresented:$open) {
+            NavigationStack {
+                Form {
+                    HStack {
+                        Text("My note").font(VaultStyle.heading(28))
+                        Spacer()
+                        CompanionOwl(holding:"pencil").frame(width:76)
+                    }
+                    Text("Encrypted on this device. Notes stay out of AI requests and share cards.").font(.footnote)
+                    TextField("What comes to mind?",text:$draft,axis:.vertical).lineLimit(3...10)
+                    if !saved.isEmpty {
+                        Button("Delete note",role:.destructive){deleting=true}
+                            .confirmationDialog("Delete this note?",isPresented:$deleting,titleVisibility:.visible) {
+                                Button("Delete",role:.destructive){if store.saveNote(id,body:""){open=false}}
+                            }
+                    }
+                }.vaultScreen().toolbar {
+                    ToolbarItem(placement:.cancellationAction){Button("Cancel"){open=false}}
+                    ToolbarItem(placement:.confirmationAction) {
+                        Button("Save note"){if store.saveNote(id,body:draft){open=false}}
+                            .disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+        }
     }
 }

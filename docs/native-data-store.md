@@ -48,6 +48,7 @@ CREATE TABLE results (
   p_mlog REAL,                 -- for "P-value" sorting
   row TEXT NOT NULL            -- the existing saved-result JSON, unchanged
 );
+CREATE TABLE trait_notes (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE favorites (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE TABLE journal (day INTEGER PRIMARY KEY, id INTEGER NOT NULL, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE INDEX results_trait ON results(trait COLLATE NOCASE);
@@ -65,6 +66,12 @@ Keeping the full result JSON in `row` preserves the current result shape, so the
 These collections stay in the local encrypted vault. Each entry references a current match by study ID, trait name and accession so a reused catalog ID cannot silently point to a different trait. The journal stores one discovery per local day when Home loads it. If the daily selection changes, the latest one replaces that day's entry. Repeated matches on different days remain separate entries.
 
 The app clears both collections on a different DNA file, a replacement results import or local vault deletion. Running studies again with the same DNA preserves references. Sync excludes both tables.
+
+### Discovery interests and notes
+
+The local vault stores interest names under `discovery_interests` in `meta`. An empty selection restores the original discovery mix. Topic matching uses the same keyword lists as the illustrated collections. When enough matches exist, the notification queue reserves every fifth slot for another topic, and the weekly digest keeps one of three places open for a surprise. Refreshing the notification queue preserves the current day's scheduled match.
+
+Each note belongs to a matched study. The Notes collection returns result rows and the app reads each note separately with `store_trait_note`. This keeps private text out of exported results, AI prompts and share cards. Notes and interest settings stay local. A different DNA file or replacement results import clears notes along with Favorites and Journal. Deleting the local vault removes all three collections and the interest settings.
 
 ### Core operations
 
