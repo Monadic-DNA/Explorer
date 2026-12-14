@@ -19,13 +19,11 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-private val plum = Color(0xFF28193D)
-private val gold = Color(0xFFF6CC90)
 private val topics = listOf(
-    Triple("Nutrition", R.drawable.vault_home_nutrition, Color(0xFFDFECDE)),
-    Triple("Sleep", R.drawable.vault_home_sleep, Color(0xFFE8E3F7)),
-    Triple("Mind", R.drawable.vault_home_mind, Color(0xFFF9E4D8)),
-    Triple("Appearance", R.drawable.vault_home_appearance, Color(0xFFF6DEE4))
+    Triple("Nutrition", R.drawable.vault_home_nutrition, sage),
+    Triple("Sleep", R.drawable.vault_home_sleep, lilac),
+    Triple("Mind", R.drawable.vault_home_mind, peach),
+    Triple("Appearance", R.drawable.vault_home_appearance, rose)
 )
 
 @Composable internal fun DiscoveryHome(model: ExplorerModel, matches: (String)->Unit, chat: ()->Unit) {
@@ -99,7 +97,7 @@ private val topics = listOf(
     action: (()->Unit)? = null
 ) {
     val largeText = LocalDensity.current.fontScale > 1.22f
-    Surface(shape=RoundedCornerShape(26.dp),color=plum,contentColor=Color(0xFFFFFAF3)) {
+    Surface(shape=RoundedCornerShape(26.dp),color=plum,contentColor=ivory) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start=18.dp,end=8.dp,top=20.dp,bottom=20.dp)) {
             val art = if(largeText) 76.dp else maxWidth * 0.46f
             Image(painterResource(R.drawable.vault_home_owl),null,

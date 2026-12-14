@@ -142,7 +142,7 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
             actions={if(discoveryHome) IconButton(onClick=model::lockData,enabled=!model.busy){Icon(Icons.Default.Lock,"Lock data")}},
             // Nested More screens get a visible route back to their parent.
             navigationIcon={if(tab in listOf("Results","Browse","Vault","Settings","Account"))IconButton(onClick={selectTab(parent)}){Icon(Icons.AutoMirrored.Filled.ArrowBack,contentDescription="Back to $parent")}},
-            title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(20.dp));Text(mapOf("Home" to "Monadic DNA","Results" to "Your matches","Browse" to "Browse research","Vault" to "Vault and backups","Settings" to "AI settings","Account" to "Account and premium")[tab]?:tab,style=MaterialTheme.typography.titleLarge)}})},
+            title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(20.dp));Text(mapOf("Home" to "Monadic DNA","Results" to "Your matches","Browse" to "Browse research","Vault" to "Vault and backups","Settings" to "AI settings","Account" to "Account and premium")[tab]?:tab,style=MaterialTheme.typography.titleLarge.copy(fontFamily=SpaceGrotesk,fontSize=19.sp,fontWeight=FontWeight.Bold))}})},
         bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.background) { tabs.forEachIndexed{index,name->NavigationBarItem(selected=tab==name||(name=="More"&&tab !in tabs),onClick={selectTab(name)},label={Text(name)},icon={Icon(when(index){0->Icons.Default.Home;1->Icons.AutoMirrored.Filled.Chat;2->Icons.Default.Description;3->Icons.Default.Person;else->Icons.Default.MoreHoriz},contentDescription=name)})} }}
     ){padding->
         Column(Modifier.padding(padding).fillMaxSize()){
@@ -165,19 +165,17 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
                 "Browse"->BrowseScreen(model)
                 "Results"->ResultsScreen(model,homeTopic.orEmpty(),{selectTab("Vault")},{name,content->exportText(name,content)},{model.pickingFile=true;importResults.launch(arrayOf("text/*","application/json","application/octet-stream"))})
                 "Chat"->ChatScreen(model,{selectTab("Settings")},{selectTab("You")},{selectTab("Account")}){title,html->savePdf(title,html)}
-                "Reports"->ReportScreen(model,{selectTab("Chat")},{selectTab("Account")}){exportText("monadic-report.md",model.report)}
+                "Reports"->ReportScreen(model,{selectTab("Account")}){exportText("monadic-report.md",model.report)}
                 "Vault"->VaultScreen(model){model.pickingFile=true;importDNA.launch(arrayOf("text/*","application/gzip","application/octet-stream"))}
                 "Settings"->SettingsScreen(model)
                 "Account"->AccountScreen(model)
                 "More"->ScreenColumn{
-                    // Standard settings rows, not a wall of outlined buttons; the top bar already names the screen.
-                    listOf(Triple("Results","Your matches",Icons.Default.List),Triple("Browse","Browse research",Icons.Default.Search),Triple("Vault","Vault and backups",Icons.Default.Lock),Triple("Settings","AI settings",Icons.Default.Settings),Triple("Account","Account and premium",Icons.Default.Star)).forEach{(name,label,icon)->
-                        Row(Modifier.fillMaxWidth().toggleable(value=false,role=Role.Button,onValueChange={selectTab(name)}).padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                            Icon(icon,contentDescription=null,tint=VaultColors.purple900)
-                            Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
-                            Icon(Icons.Default.ChevronRight,contentDescription=null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    SectionCover("Monadic DNA","Your library",R.drawable.vault_dial_more)
+                    IllustratedLink("Your matches",R.drawable.vault_dial_matches,sage){selectTab("Results")}
+                    IllustratedLink("Browse research",R.drawable.vault_dial_browse,lilac){selectTab("Browse")}
+                    IllustratedLink("Vault and backups",R.drawable.vault_dial_vault,peach){selectTab("Vault")}
+                    IllustratedLink("AI settings",R.drawable.vault_dial_settings,Color(0xFFDFEDF7)){selectTab("Settings")}
+                    IllustratedLink("Account and premium",R.drawable.vault_dial_premium,rose){selectTab("Account")}
                 }
             }
         }
@@ -246,6 +244,10 @@ private fun reportedEffectLabel(record:JSONObject):String{
     val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth()){
+        if(model.studies.isEmpty() && query.isEmpty()) {
+            SectionCover("Research catalog","Find a study",R.drawable.vault_dial_browse,compact=true)
+            Spacer(Modifier.height(10.dp))
+        }
         OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search traits, studies, genes or SNPs")},modifier=Modifier.fillMaxWidth())
         // The trait filter is optional and stays out of the way until asked for.
         var showTrait by remember{mutableStateOf(false)}
@@ -258,7 +260,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
         }
         // One card per study: UKB-style traits have many variant rows with the same title and abstract, which read as duplicates.
         val grouped=remember(model.studies){model.studies.groupBy{it.optString("study_accession")}.map{(_,rows)->rows.first() to rows.size}}
-        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)){items(grouped,key={it.first.optInt("id")}){(study,variants)->Card(onClick={model.showStudy(study)},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(study.optString("disease_trait","Unknown trait"),fontWeight=FontWeight.Bold);Text(study.optString("study"),maxLines=3);Text(listOf(if(variants>1)"$variants variants analyzed" else study.optString("strongest_snp_risk_allele"),study.optString("study_accession"),study.optString("confidenceBand","Research finding")).filter{it.isNotBlank()&&it!="null"}.joinToString(" • "),style=MaterialTheme.typography.labelSmall)}}}}
+        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)){items(grouped,key={it.first.optInt("id")}){(study,variants)->Card(onClick={model.showStudy(study)},colors=CardDefaults.cardColors(containerColor=lilac,contentColor=plum),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(study.optString("disease_trait","Unknown trait"),style=MaterialTheme.typography.titleLarge);Text(study.optString("study"),maxLines=3);Text(listOf(if(variants>1)"$variants variants analyzed" else study.optString("strongest_snp_risk_allele"),study.optString("study_accession"),study.optString("confidenceBand","Research finding")).filter{it.isNotBlank()&&it!="null"}.joinToString(" • "),style=MaterialTheme.typography.labelSmall)}}}}
         // Pagination is useful only once there are results to page through.
         if(model.studies.isNotEmpty())Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){
             // Page 1 has no Previous; hiding it beats a faint disabled button.
@@ -280,6 +282,8 @@ private fun reportedEffectLabel(record:JSONObject):String{
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top){
+                Image(painterResource(R.drawable.vault_dial_browse),null,Modifier.size(44.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(study.optString("disease_trait").ifBlank{"Research insight"},fontFamily=Garamond,fontWeight=FontWeight.Medium,fontSize=28.sp,lineHeight=32.sp,modifier=Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick={model.selectedStudy=null;model.commentary=""}){Text("Close")}
@@ -423,13 +427,19 @@ private fun reportedEffectLabel(record:JSONObject):String{
     val hasDNA=model.metadata.optInt("count")>0
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Text("${model.resultCount.grouped()} saved study matches",fontFamily=Garamond,fontSize=26.sp,color=VaultColors.darkMain)
+        if(!model.dataUnlocked && model.dataVault.exists) SectionCover("Vault locked","Your matches",R.drawable.vault_dial_matches,compact=true)
+        else if(model.resultCount==0) SectionCover("Your DNA","0 saved study matches",R.drawable.vault_dial_matches,compact=true)
+        else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Image(painterResource(R.drawable.vault_dial_matches),null,Modifier.size(40.dp))
+            Text("${model.resultCount.grouped()} saved study matches",style=MaterialTheme.typography.titleLarge)
+        }
         Row(verticalAlignment=Alignment.CenterVertically){Button(onClick={model.runAll()},enabled=!model.busy&&hasDNA){Text("Run all studies")};Spacer(Modifier.width(8.dp));TextButton(onClick={export("monadic-results.tsv",model.exportResults())},enabled=model.resultCount>0){Text("Export")};TextButton(onClick=importResults){Text("Import")}}
         // The version carries a build hash after the date; users need the date only.
         model.catalogInfo?.let{Text("Research catalog ${it.optString("version").take(10)} • ${it.optInt("rows").grouped()} studies • bundled with this app",style=MaterialTheme.typography.bodySmall)}
         if(model.resultCount==0){
             Text(when{!model.dataUnlocked->"Unlock your saved data to see saved matches.";!hasDNA->"Import a raw DNA file first. Then Run all studies compares it with the research catalog on this device.";else->"Choose Run all studies to compare your DNA with the research catalog bundled with this app. Matching runs on this device and takes under a minute."})
-            if(!hasDNA)OutlinedButton(onClick=openVault){Text("Go to Vault")}
+            if(!model.dataUnlocked && model.dataVault.exists) UnlockMatches(model)
+            else if(!hasDNA)OutlinedButton(onClick=openVault){Text("Go to Vault")}
         } else {
             if(topic.isNotEmpty()) TextButton(onClick={topic=""}){Text("$topic   ×   Show all topics")}
             OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("Filter saved traits")},modifier=Modifier.fillMaxWidth())
@@ -492,7 +502,7 @@ private fun consentDestination(value: String, key: String): String {
             confirmButton={TextButton(onClick={reviewing=false;model.grantAISharing()}){Text("Share with $provider")}},
             dismissButton={TextButton(onClick={reviewing=false}){Text("Cancel")}}
         )
-    } else Row(Modifier.fillMaxWidth().border(1.dp,MaterialTheme.colorScheme.outline,androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+    } else Row(Modifier.fillMaxWidth().background(lilac,MaterialTheme.shapes.medium).padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
         Text("Sharing matched results with $provider",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
         TextButton(onClick=model::revokeAISharing){Text(revokeLabel)}
     }
@@ -526,6 +536,14 @@ private fun consentDestination(value: String, key: String): String {
         Button(onClick=openAccount){Text("See Premium options")}
     }}
 }
+@Composable private fun UnlockMatches(model: ExplorerModel) {
+    Button(onClick=model::unlockSavedData,enabled=!model.busy) {
+        Icon(Icons.Default.Lock,null,Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Unlock your matches")
+    }
+}
+
 @Composable private fun ChatScreen(model: ExplorerModel,openSettings: ()->Unit,personalize: ()->Unit,openAccount: ()->Unit,savePdf: (String,String)->Unit){
     var message by remember{mutableStateOf(model.chatDraft)}
     var moreQuestions by remember{mutableStateOf(false)}
@@ -593,7 +611,7 @@ private fun consentDestination(value: String, key: String): String {
         // Keep the newest text in view while an answer streams in: target the last item, then pin to the very bottom.
         LaunchedEffect(model.messages.size,model.messages.lastOrNull()?.second?.length){
             val count=listState.layoutInfo.totalItemsCount
-            if(count>0){
+            if(count>0 && model.messages.isNotEmpty()){
                 listState.scrollToItem(count-1)
                 listState.dispatchRawDelta(1_000_000f)
             }
@@ -601,9 +619,11 @@ private fun consentDestination(value: String, key: String): String {
         LazyColumn(Modifier.weight(1f),state=listState,verticalArrangement=Arrangement.spacedBy(12.dp)){
             // While an access requirement is shown, it takes the place of the intro so its button stays visible.
             if(model.messages.isEmpty()&&model.accessNeeded==null){
-                // A quiet brand moment on the empty conversation: the star and a greeting instead of a bare instruction.
-                item{Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){androidx.compose.foundation.Image(painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(36.dp));Text("Ask about your results",fontFamily=Garamond,fontSize=26.sp,color=VaultColors.darkMain)}}
-                item{Text(when{(model.resultCount==0)->"Chat answers questions about your research matches. Add your DNA file on Home first.";!model.shareResultsWithLLM->"Tap Share my matches above to begin. Your matches go only to the provider shown.";else->"Ask anything about your results, or start with a suggestion. Research looks at a question from 10 angles for a detailed answer."},style=MaterialTheme.typography.bodyMedium)}
+                item{SectionCover("DNA chat","Ask about your results",R.drawable.vault_dial_chat,compact=true)}
+                if(!model.dataUnlocked && model.dataVault.exists) {
+                    item { Text("Unlock your saved results to ask about your DNA.") }
+                    item { UnlockMatches(model) }
+                } else item{Text(when{(model.resultCount==0)->"Chat answers questions about your research matches. Add your DNA file on Home first.";!model.shareResultsWithLLM->"Tap Share my matches above to begin. Your matches go only to the provider shown.";else->"Ask anything about your results, or start with a suggestion. Research looks at a question from 10 angles for a detailed answer."},style=MaterialTheme.typography.bodyMedium)}
                 if((model.resultCount>0)){
                     // Two short suggestions plus an expander, instead of a wall of chips.
                     items(CHAT_SUGGESTIONS.take(if(moreQuestions)CHAT_SUGGESTIONS.size else 2)){suggestion->PastelChip(onClick={message=suggestion},label={Text(suggestion)})}
@@ -614,7 +634,7 @@ private fun consentDestination(value: String, key: String): String {
             // Flat conversation, as in modern chat apps: user questions are compact right-aligned bubbles, answers are full-width text with no card or speaker label.
             itemsIndexed(model.messages.toList()){index,(role,text)->
                 if(role=="user")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    Surface(color=VaultColors.purple200,contentColor=VaultColors.purple900,shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),modifier=Modifier.widthIn(max=320.dp)){
+                    Surface(color=lilac,contentColor=plum,shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),modifier=Modifier.widthIn(max=320.dp)){
                         Text(text,Modifier.padding(horizontal=14.dp,vertical=10.dp),style=MaterialTheme.typography.bodyLarge.copy(fontFamily=FontFamily.Default,fontWeight=FontWeight.Normal))
                     }
                 } else Column(Modifier.fillMaxWidth()){
@@ -641,7 +661,7 @@ private fun consentDestination(value: String, key: String): String {
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={model.pickingFile=true;pickImages.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=model.shareResultsWithLLM&&!model.busy){Icon(Icons.Default.Image,contentDescription="Attach image")}
             IconButton(onClick={model.pickingFile=true;pickDocs.launch(arrayOf("text/*","application/json","text/csv","text/markdown"))},enabled=model.shareResultsWithLLM&&!model.busy){Icon(Icons.Default.AttachFile,contentDescription="Attach document")}
-            OutlinedTextField(value=message,onValueChange={message=it},enabled=model.shareResultsWithLLM&&!model.busy,label={Text("Ask about your findings")},minLines=1,maxLines=5,modifier=Modifier.weight(1f))
+            OutlinedTextField(shape=androidx.compose.foundation.shape.RoundedCornerShape(22.dp),value=message,onValueChange={message=it},enabled=model.shareResultsWithLLM&&!model.busy,label={Text("Ask about your findings")},minLines=1,maxLines=5,modifier=Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick={model.sendChat(message){message=""}},enabled=!model.busy&&(message.isNotBlank()||model.chatAttachments.isNotEmpty())&&model.shareResultsWithLLM){Icon(Icons.AutoMirrored.Filled.Send,contentDescription="Send")}
         }
@@ -652,17 +672,12 @@ private fun consentDestination(value: String, key: String): String {
         }
     }
 }
-// Fresh reports open in a full sheet; the inline copy on the Reports tab remains for revisiting.
 @Composable private fun ReportSheet(model: ExplorerModel, openChat: ()->Unit, savePdf: (String,String)->Unit){
     val context=LocalContext.current
     Dialog(onDismissRequest={model.reportSheetOpen=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Column(Modifier.fillMaxWidth().background(VaultColors.darkMain,androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
-                Image(painterResource(R.drawable.vault_brand_mark),contentDescription=null,modifier=Modifier.size(40.dp))
-                Text(model.reportTitle,color=androidx.compose.ui.graphics.Color.White,fontFamily=Garamond,fontSize=30.sp,textAlign=TextAlign.Center)
-                Text("Monadic DNA Explorer",color=androidx.compose.ui.graphics.Color.White.copy(alpha=0.7f),style=MaterialTheme.typography.labelMedium)
-            }
+            SectionCover("Monadic DNA",model.reportTitle,reportArt(model.reportTitle).second)
             MarkdownText(model.report)
             if(model.reportQuestions.isNotEmpty()){
                 Text("Ask a follow-up",style=MaterialTheme.typography.titleMedium)
@@ -799,9 +814,10 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         </style></head><body>${if(logo.isNotEmpty())"<div style=\"text-align:center;margin-bottom:4px\"><img src=\"data:image/png;base64,$logo\" width=\"64\"></div>" else ""}<h1>${esc(title)}</h1>$body<p class="brand">Monadic DNA Explorer &middot; educational research findings, not a diagnosis</p></body></html>"""
 }
 
-@Composable private fun ReportScreen(model: ExplorerModel,openChat: ()->Unit,openAccount: ()->Unit,export: ()->Unit){ScreenColumn{
-    // The top bar already names the screen; the content starts with the value statement.
-    Text(if((model.resultCount==0))"Reports summarize your research matches. Add your DNA file on Home first." else "Each report reads your ${model.resultCount.grouped()} research matches (studies that match your DNA)${if(model.personalized)" and what you told us about yourself" else ""}.",style=MaterialTheme.typography.bodyMedium)
+@Composable private fun ReportScreen(model: ExplorerModel,openAccount: ()->Unit,export: ()->Unit){ScreenColumn{
+    SectionCover("Monadic DNA","Your reports",R.drawable.vault_dial_reports)
+    if(!model.dataUnlocked && model.dataVault.exists) UnlockMatches(model)
+    else Text(if((model.resultCount==0))"Reports summarize your research matches. Add your DNA file on Home first." else "Each report reads your ${model.resultCount.grouped()} research matches (studies that match your DNA)${if(model.personalized)" and what you told us about yourself" else ""}.",style=MaterialTheme.typography.bodyMedium)
     Consent(model)
     Text("Reports summarize your matches and may suggest follow-up questions.",style=MaterialTheme.typography.bodySmall)
     // Timing, passes and provider details live behind one help row, not three paragraphs.
@@ -811,21 +827,20 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Text("Health is free. Premium unlocks Healthspan, Top traits, and Overview; one report pass generates one report.",style=MaterialTheme.typography.bodySmall)
         Text("Generation can take a few minutes, depending on your provider and the report. Educational research, not medical advice.",style=MaterialTheme.typography.bodySmall)
     }
-    ReportCards(model){kind->if(!model.busy&&(model.resultCount>0))model.generateReport(kind)}
+    ReportCards(model){kind->if(!model.busy && model.resultCount>0) model.generateReport(kind)}
     AccessNeeded(model,openAccount)
     if(model.report.isNotEmpty()){
-        Text(model.reportTitle,style=MaterialTheme.typography.titleLarge);MarkdownText(model.report)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={model.reportSheetOpen=true}){Text("Open report")};OutlinedButton(onClick=export){Text("Export markdown")}}
-        if(model.reportQuestions.isNotEmpty())Text("Ask a follow-up",style=MaterialTheme.typography.titleMedium)
-        model.reportQuestions.forEach{question->PastelChip(onClick={model.chatDraft=question;openChat()},label={Text(question)})}
+        OutlinedButton(onClick=export){Text("Export markdown")}
+        TextButton(onClick={model.generateReport(model.reportTitle.removeSuffix(" report"))},enabled=!model.busy && model.resultCount>0){
+            Text("Regenerate ${model.reportTitle}")
+        }
     }
 }}
 
 @Composable private fun VaultScreen(model:ExplorerModel,importDNA:()->Unit){
     var confirm by remember{mutableStateOf(false)}
     ScreenColumn{
-        VaultArt(R.drawable.vault_vault)
-        Text("Private on-device data",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
+        SectionCover("Vault","Private on-device data",R.drawable.vault_dial_vault)
         Text("Your DNA, results and personalization are kept in an encrypted database on this device. Unlocking needs your device authentication, and locking closes it.")
         Text(if(model.dataUnlocked)"Key protection: ${model.dataVault.protection}" else "Locked. Your data stays encrypted until you unlock it.",style=MaterialTheme.typography.bodySmall)
         if(!model.acceptedDisclaimer)TermsAgreement(onAgree=model::acceptTerms)
@@ -833,6 +848,7 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Text("23andMe, AncestryDNA, MyHeritage, FTDNA, LivingDNA, Mapmygenome and Monadic DNA exports. Raw data is processed on this device.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(!model.dataUnlocked) OutlinedButton(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock saved data")}
         else OutlinedButton(onClick=model::lockData,enabled=!model.busy){Text("Lock data")}
+        HorizontalDivider()
         Text("Sync across your devices",style=MaterialTheme.typography.titleLarge)
         Text("Encrypted sync records are stored in Google Drive app data, and the sync key is backed up through Google Play services Block Store when end-to-end encryption is available. Google handles account authorization and cloud storage; other app features can separately send prompts or search text to configured services.")
         Row(Modifier.fillMaxWidth().toggleable(value=model.syncEnabled,enabled=model.dataUnlocked&&!model.busy,role=Role.Switch,onValueChange={model.setSync(it)}),verticalAlignment=Alignment.CenterVertically){
@@ -840,7 +856,11 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         }
         Text(when{!model.dataUnlocked->"Unlock to change sync.";model.syncing->"Syncing…";model.syncMessage.isNotBlank()->model.syncMessage;model.syncEnabled->"Up to date.";else->"Off. Previous cloud backups or copies on other devices may remain."},style=MaterialTheme.typography.bodySmall)
         if(model.syncEnabled&&model.restoreWarning.isNotBlank())Text(model.restoreWarning,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
-        Text("Daily trait insights",style=MaterialTheme.typography.titleLarge)
+        HorizontalDivider()
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Image(painterResource(R.drawable.vault_home_sunrise),null,Modifier.size(32.dp))
+            Text("Daily trait insights",style=MaterialTheme.typography.titleLarge)
+        }
         Text("A daily notification highlights one matched trait around 9 AM and opens its full result. Trait names can appear on your lock screen.")
         Row(Modifier.fillMaxWidth().toggleable(value=model.notificationsEnabled,enabled=!model.busy,role=Role.Switch,onValueChange=model::changeNotificationsEnabled),verticalAlignment=Alignment.CenterVertically){
             Text(if(model.notificationsEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.notificationsEnabled,onCheckedChange=null,enabled=!model.busy)
@@ -854,15 +874,16 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
 }
 
 @Composable private fun SettingsScreen(model: ExplorerModel){ScreenColumn{
-    Text("AI settings",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
+    SectionCover("AI settings","Your AI provider",R.drawable.vault_dial_settings)
     OutlinedTextField(value=model.backend,onValueChange=model::changeBackend,label={Text("Explorer backend HTTPS origin")},modifier=Modifier.fillMaxWidth())
     Text("DNA imports are processed on this device. Chat study retrieval also sends your question and text attachments, or generated research terms, to this backend. AI prompts go to the provider below; optional sync uploads encrypted vault records to Google Drive.")
-    Row{listOf("huggingface","ollama","nilai").forEach{provider->FilterChip(selected=model.provider==provider,onClick={model.selectProvider(provider)},label={Text(provider)},border=vaultChipBorder())}}
+    Text("Model and provider",style=MaterialTheme.typography.titleLarge)
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("huggingface","ollama","nilai").forEach{provider->FilterChip(selected=model.provider==provider,onClick={model.selectProvider(provider)},label={Text(provider)},border=vaultChipBorder())}}
     OutlinedTextField(value=model.model,onValueChange=model::changeModel,label={Text("Model")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(value=model.apiKey,onValueChange=model::changeApiKey,label={Text("Your provider API key")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
     if(model.provider=="ollama"){OutlinedTextField(value=model.ollamaAddress,onValueChange=model::changeOllamaAddress,label={Text("Ollama hostname")});OutlinedTextField(value=model.ollamaPort,onValueChange=model::changeOllamaPort,label={Text("Ollama port")});Text("Requests use the configured Ollama endpoint; remote server operators may access their contents, and the connection may not be encrypted.",style=MaterialTheme.typography.bodySmall)}
     if(model.provider=="nilai")Text("Leave the key blank to use one-use backend delegation. Prompts go directly from this device to nilAI; only your public key visits the backend for delegation. Study retrieval separately sends question text or generated terms to the configured backend.",style=MaterialTheme.typography.bodySmall)
-    Text("AI sharing",style=MaterialTheme.typography.titleMedium)
+    Text("AI sharing",style=MaterialTheme.typography.titleLarge)
     Text("Your approval applies across AI features and provider changes until you withdraw it here.",style=MaterialTheme.typography.bodySmall)
     Consent(model,revokeLabel="Withdraw consent")
     Button(onClick={model.run("Saving settings"){model.settingsSaved()}},enabled=!model.busy){Text("Save securely")}
@@ -882,7 +903,7 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
     val billing=model.billing
     LaunchedEffect(Unit) { billing.load() }
     ScreenColumn{
-        Text("Premium",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
+        SectionCover("Your account","Premium",R.drawable.vault_dial_premium)
         Text(if(model.premiumActive)"Premium is active." else "Research in Chat and the Healthspan, Top traits and Overview reports are part of Premium. Chat and the Health report are free.")
         if(billing.passes.isNotEmpty())Text("Unused report passes: ${billing.passes.keys.joinToString{REPORT_NAMES[it]?:it}}",style=MaterialTheme.typography.bodyMedium)
         Text("Purchases are handled by Google Play and tied to your Google account. Monadic DNA does not keep customer or purchase records, and no sign-in is needed.",style=MaterialTheme.typography.bodySmall)
@@ -942,7 +963,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             // Results at a glance, as on the web's /explore dashboard.
             model.dashboard?.let{p->
                 val insight=p.optJSONObject("insight")
-                Text("Your results at a glance",fontFamily=Garamond,fontSize=26.sp,color=VaultColors.darkMain)
+                Text("Your results at a glance",fontFamily=Garamond,fontSize=26.sp,color=plum)
                 insight?.let{i->Text("${i.optInt("elevatedCount").grouped()} elevated • ${i.optInt("protectiveCount").grouped()} protective",style=MaterialTheme.typography.bodySmall)}
                 p.optJSONArray("categories")?.takeIf{it.length()>0}?.let{categories->
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -959,14 +980,14 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                     ResultCard(standout){model.loadStudy(standout.optInt("studyId"))}
                 }
             }
-            Text("Ask about your DNA",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
+            Text("Ask about your DNA",fontFamily=Garamond,fontSize=28.sp,color=plum)
             Text("Chat answers questions using your ${model.resultCount.grouped()} research matches${if(model.personalized)" and what you told us about yourself" else ""}.",style=MaterialTheme.typography.bodyMedium)
             var question by remember{mutableStateOf("")}
             OutlinedTextField(value=question,onValueChange={question=it},label={Text("What would you like to know?")},modifier=Modifier.fillMaxWidth())
             Button(onClick={model.chatDraft=question;go("Chat")},enabled=question.isNotBlank()){Text("Ask")}
             CHAT_SUGGESTIONS.forEach{suggestion->PastelChip(onClick={model.chatDraft=suggestion;go("Chat")},label={Text(suggestion)})}
             if(!model.personalized)OutlinedCard(onClick={go("You")},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Make answers about you",style=MaterialTheme.typography.titleMedium);Text("Add your age, ancestry and health history. It stays encrypted on this device.",style=MaterialTheme.typography.bodySmall)}}
-            Text("Reports",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain,modifier=Modifier.padding(top=8.dp))
+            Text("Reports",fontFamily=Garamond,fontSize=28.sp,color=plum,modifier=Modifier.padding(top=8.dp))
             ReportCards(model){go("Reports")}
             // The backup offer is secondary: it sits below the product content, not above the hero.
             if(model.syncOffered)OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -1005,7 +1026,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                 }
             }
             // Right after the match count lands, offer the fastest payoff before asking for profile details.
-            if(variants>0&&!ready&&model.reportTitle!="Health")OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(variants>0&&!ready&&model.reportTitle!="Health report")OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("See your results in under a minute",style=MaterialTheme.typography.titleMedium)
                 Text("Your free Health report reads your ${model.resultCount.grouped()} research matches and summarizes the findings with the strongest evidence.",style=MaterialTheme.typography.bodySmall)
                 Button(onClick={go("Reports")},enabled=!model.busy){Text("Get my free Health report")}
@@ -1041,17 +1062,22 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
     }
 }
 
+private fun reportArt(title:String) = when(title.removeSuffix(" report")){
+    "Health" -> sage to R.drawable.vault_dial_health
+    "Healthspan" -> peach to R.drawable.vault_dial_time
+    "Top traits" -> lilac to R.drawable.vault_dial_traits
+    else -> Color(0xFFDFEDF7) to R.drawable.vault_dial_overview
+}
+
 @Composable private fun ReportCards(model: ExplorerModel, onClick: (String)->Unit){
     val premium=model.premiumActive
-    // Each report gets its Vault category pastel and star, so the reports list reads as a family rather than four grey rows.
-    val art=mapOf("Health" to Triple(VaultColors.green200,VaultColors.green900,R.drawable.vault_star),"Healthspan" to Triple(VaultColors.yellow200,VaultColors.yellow900,R.drawable.vault_star_yellow),"Top traits" to Triple(VaultColors.purple200,VaultColors.purple900,R.drawable.vault_star_orange),"Overview" to Triple(VaultColors.blue200,VaultColors.blue900,R.drawable.vault_star_blue))
     REPORTS.forEach{(kind,description)->
-        val (background,ink,star)=art[kind]!!
-        Card(onClick={onClick(kind)},modifier=Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=background,contentColor=ink)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            androidx.compose.foundation.Image(painterResource(star),contentDescription=null,modifier=Modifier.size(28.dp))
-            Column(Modifier.weight(1f)){Text("$kind report",style=MaterialTheme.typography.titleMedium);Text(description,style=MaterialTheme.typography.bodySmall)}
-            // One plum Premium pill across cards; Free stays green; a generated report shows Open.
-            val generated=model.reportTitle==kind&&model.report.isNotEmpty()
+        val (background,art)=reportArt(kind)
+        val ink=plum
+        val generated=model.reportTitle=="$kind report" && model.report.isNotEmpty()
+        Card(onClick={if(generated) model.reportSheetOpen=true else onClick(kind)},modifier=Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=background,contentColor=ink)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Image(painterResource(art),null,Modifier.size(48.dp))
+            Column(Modifier.weight(1f)){Text("$kind report",fontFamily=Garamond,fontSize=21.sp,lineHeight=23.sp);Text(description,style=MaterialTheme.typography.bodySmall)}
             val tier=if(generated)"Open" else if(kind=="Health")"Free" else if(premium)"" else "Premium"
             val pillColor=if(generated)ink else if(kind=="Health")VaultColors.green900 else VaultColors.purple900
             if(tier.isNotEmpty())Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(50),color=if(kind=="Health"&&!generated)pillColor.copy(alpha=0.12f) else pillColor,contentColor=if(kind=="Health"&&!generated)pillColor else androidx.compose.ui.graphics.Color.White){Text(tier,Modifier.padding(horizontal=10.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium)}
@@ -1060,7 +1086,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
 }
 
 @Composable private fun YouScreen(model: ExplorerModel, done: ()->Unit, openVault: ()->Unit){ScreenColumn{
-    Text("About you",fontFamily=Garamond,fontSize=28.sp,color=VaultColors.darkMain)
+    SectionCover("Personalization","About you",R.drawable.vault_dial_you)
     Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional Google Drive sync, and shared with your selected AI provider only when you allow it.",style=MaterialTheme.typography.bodySmall)
     if(!model.dataUnlocked){OutlinedButton(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock to edit")}}
     else {
@@ -1093,14 +1119,18 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
         }
     }
     if(model.health.available()){
-        Text("Health data from this device",style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=8.dp))
+        Surface(shape=MaterialTheme.shapes.large,color=rose,contentColor=plum) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text("Health data from this device",style=MaterialTheme.typography.titleLarge)
         Text("Optional. Thirty-day averages (resting heart rate, sleep, steps, weight) enrich chat and report answers. Raw records stay on this device.",style=MaterialTheme.typography.bodySmall)
         val healthPerms=rememberLauncherForActivityResult(model.health.permissionContract()){granted->model.pickingFile=false;model.changeHealthEnabled(granted.containsAll(model.health.permissions))}
         Row(Modifier.fillMaxWidth().toggleable(value=model.healthEnabled,role=Role.Switch,onValueChange={if(it){model.pickingFile=true;healthPerms.launch(model.health.permissions)} else model.changeHealthEnabled(false)}),verticalAlignment=Alignment.CenterVertically){
             Text("Include device health averages",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.healthEnabled,onCheckedChange=null)
         }
     }
+    } }
     Text("Your data",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(top=8.dp))
-    Row{OutlinedButton(onClick=openVault){Text("Vault and backups")};Spacer(Modifier.width(8.dp));if(model.dataUnlocked)TextButton(onClick=model::lockData,enabled=!model.busy){Text("Lock data")}}
+    IllustratedLink("Vault and backups",R.drawable.vault_dial_vault,sage,openVault)
+    if(model.dataUnlocked)TextButton(onClick=model::lockData,enabled=!model.busy){Text("Lock data")}
     if(model.dataUnlocked)Text("Changes save automatically.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
 }}

@@ -55,9 +55,9 @@ import kotlin.math.sin
     val rows = remember(study,result) {
         Core.arr("study_quality",json("study" to study,"result" to result,"year" to Year.now().value)).objects()
     }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(22.dp))
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp))
         .padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text("Study quality & context",style=MaterialTheme.typography.titleMedium)
+        Text("Study quality & context",style=MaterialTheme.typography.titleLarge)
         for (row in rows) {
             val (icon, tint) = when(row.getString("tone")) {
                 "strong" -> Icons.Default.CheckCircle to Color(0xFF137568)

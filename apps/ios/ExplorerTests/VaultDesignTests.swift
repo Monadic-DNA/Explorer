@@ -10,6 +10,9 @@ final class VaultDesignTests: XCTestCase {
         for name in ["brand_mark", "wordmark", "discover", "vault", "star"] {
             XCTAssertNotNil(UIImage(named:"vault_"+name), "Missing Vault artwork: \(name)")
         }
+        for name in ["browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
+            XCTAssertNotNil(UIImage(named:"vault_dial_"+name), "Missing section artwork: \(name)")
+        }
         let renderer = ImageRenderer(content: VaultHero().padding().background(VaultStyle.canvas))
         renderer.proposedSize = ProposedViewSize(width:390, height:nil)
         renderer.scale = 2
@@ -33,7 +36,7 @@ final class VaultDesignTests: XCTestCase {
         defer{try? FileManager.default.removeItem(at:directory)}
         let store=ExplorerStore(dataVault:SecureDataVault(protector:TestVaultProtector(),directory:directory),syncKeys:TestSyncKeys(),cloud:TestSyncCloud())
 
-        let reports=ImageRenderer(content:ReportsView(openChat:{},export:{_,_ in}).environmentObject(store).frame(width:390,height:844))
+        let reports=ImageRenderer(content:ReportsView(export:{_,_ in}).environmentObject(store).frame(width:390,height:844))
         reports.scale=2
         let reportsAttachment=XCTAttachment(image:try XCTUnwrap(reports.uiImage))
         reportsAttachment.name="Reports guidance and access"

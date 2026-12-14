@@ -19,7 +19,7 @@ func scaledImageData(_ image:UIImage)->Data?{
     init() { VaultStyle.configure() }
     var body: some Scene { WindowGroup { ExplorerView().font(VaultStyle.body()).tint(VaultStyle.purpleInk).preferredColorScheme(.light).environmentObject(store)
         // Brand plum for actions; ink stays on titles and the hero panels.
-        .overlay { if scenePhase != .active || store.locking { ZStack { Color("vault_offTone").ignoresSafeArea(); Label("Your data is protected",systemImage:"lock.shield").font(.headline) } } }
+        .overlay { if scenePhase != .active || store.locking { ZStack { VaultStyle.canvas.ignoresSafeArea(); Label("Your data is protected",systemImage:"lock.shield").font(.headline) } } }
         .onChange(of:scenePhase) { _, phase in
             if phase == .background { store.backgroundLock() }
             else if phase == .active { store.foregroundLockCheck() }
@@ -80,14 +80,25 @@ struct ExplorerView: View {
             TabView(selection:$selectedTab){
                 NavigationStack{HomeView(importDNA:{startImport("dna")},go:{selectedTab=$0},results:{topic in ResultsView(export:export,importResults:{startImport("results")},initialTopic:topic)})}.tabItem{Label("Home",systemImage:"house")}.tag(0)
                 NavigationStack{ChatView(personalize:{selectedTab=3})}.tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(1)
-                NavigationStack{ReportsView(openChat:{selectedTab=1},export:export)}.tabItem{Label("Reports",systemImage:"doc.text")}.tag(2)
+                NavigationStack{ReportsView(export:export)}.tabItem{Label("Reports",systemImage:"doc.text")}.tag(2)
                 NavigationStack{YouView(done:{selectedTab=0;if store.personalized{store.notice="Saved. Chat and reports will use what you told us about yourself."}},vault:{vault})}.tabItem{Label("You",systemImage:"person")}.tag(3)
                 NavigationStack{List{
-                    NavigationLink("Your matches"){ResultsView(export:export,importResults:{startImport("results")})}
-                    NavigationLink("Browse research"){BrowseView()}
-                    NavigationLink("Vault and backups"){vault}
-                    NavigationLink("AI settings"){SettingsView()}
-                    NavigationLink("Account and premium",isActive:$showAccount){AccountView(billing:store.billing)}
+                    SectionCover(label:"Monadic DNA",title:"Your library",art:"more")
+                    NavigationLink { ResultsView(export:export,importResults:{startImport("results")}) } label: {
+                        IllustratedLabel(title:"Your matches",art:"matches")
+                    }.listRowBackground(VaultStyle.sage)
+                    NavigationLink { BrowseView() } label: {
+                        IllustratedLabel(title:"Browse research",art:"browse")
+                    }.listRowBackground(VaultStyle.lavender)
+                    NavigationLink { vault } label: {
+                        IllustratedLabel(title:"Vault and backups",art:"vault")
+                    }.listRowBackground(VaultStyle.peach)
+                    NavigationLink { SettingsView() } label: {
+                        IllustratedLabel(title:"AI settings",art:"settings")
+                    }.listRowBackground(VaultStyle.sky)
+                    NavigationLink(isActive:$showAccount) { AccountView(billing:store.billing) } label: {
+                        IllustratedLabel(title:"Account and premium",art:"premium")
+                    }.listRowBackground(VaultStyle.rose)
                 }.vaultScreen().vaultTitle("More")}.tabItem{Label("More",systemImage:"ellipsis")}.tag(4)
             }
         }
@@ -230,12 +241,8 @@ struct ReportSheet:View{
     @State private var exportURL:URL?=nil
     var body:some View{
         NavigationStack{ScrollView{VStack(alignment:.leading,spacing:16){
-            VStack(spacing:10){
-                Image("vault_brand_mark").resizable().scaledToFit().frame(height:40).accessibilityHidden(true)
-                Text(store.reportTitle).font(VaultStyle.heading(30)).multilineTextAlignment(.center)
-                Text("Monadic DNA Explorer").font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption)).opacity(0.7)
-            }.frame(maxWidth:.infinity).padding(24).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:24))
-            MarkdownText(store.report).font(.body)
+            SectionCover(label:"Monadic DNA",title:store.reportTitle,art:reportArt(store.reportTitle).name)
+            MarkdownText(store.report).font(.body).textSelection(.enabled)
             if !store.reportQuestions.isEmpty{
                 Text("Ask a follow-up").font(.headline)
                 ForEach(store.reportQuestions,id:\.self){question in Button(question){store.chatDraft=question;store.reportSheetOpen=false;go(1)}.buttonStyle(.bordered).tint(VaultStyle.accent)}
@@ -484,23 +491,30 @@ struct Step<Content:View>:View{
     .opacity(enabled || done ? 1 : 0.45)}
 }
 
+private func reportArt(_ title:String) -> (color:Color,name:String) {
+    switch title {
+    case "Health","Health report": return (VaultStyle.sage,"health")
+    case "Healthspan","Healthspan report": return (VaultStyle.peach,"time")
+    case "Top traits","Top traits report": return (VaultStyle.lavender,"traits")
+    default: return (VaultStyle.sky,"overview")
+    }
+}
+
 struct ReportCards:View{
     @EnvironmentObject var store:ExplorerStore
     var open:(String)->Void
     private var premium:Bool{store.premiumActive}
-    // Each report gets its Vault category pastel and star, so the reports list reads as a family rather than four grey rows.
-    private let art:[String:(bg:String,ink:String,star:String)]=["Health":("vault_green200","vault_green900","vault_star"),"Healthspan":("vault_yellow200","vault_yellow900","vault_star_yellow"),"Top traits":("vault_purple200","vault_purple900","vault_star_orange"),"Overview":("vault_blue200","vault_blue900","vault_star_blue")]
     var body:some View{ForEach(reportKinds,id:\.0){kind,description in
-        let (bg,ink,star)=art[kind]!
-        Button{open(kind)}label:{HStack(spacing:12){
-            Image(star).resizable().scaledToFit().frame(width:28,height:28)
-            VStack(alignment:.leading,spacing:4){Text("\(kind) report").font(.headline);Text(description).font(.footnote).opacity(0.8)};Spacer();
+        let (bg,art)=reportArt(kind)
+        let generated=store.reportTitle=="\(kind) report" && !store.report.isEmpty
+        Button{if generated {store.reportSheetOpen=true} else {open(kind)}}label:{HStack(spacing:12){
+            Image("vault_dial_" + art).resizable().scaledToFit().frame(width:48,height:48).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4){Text("\(kind) report").font(VaultStyle.heading(21));Text(description).font(.footnote).opacity(0.8)};Spacer();
             // One plum Premium pill across cards; Free stays green; a generated report shows Open.
-            let generated=store.reportTitle=="\(kind) report" && !store.report.isEmpty
             let tier=generated ? "Open" : kind=="Health" ? "Free" : premium ? "" : "Premium"
-            let pill=generated ? Color(ink) : kind=="Health" ? Color("vault_green900") : VaultStyle.purpleInk
+            let pill=generated ? VaultStyle.ink : kind=="Health" ? Color("vault_green900") : VaultStyle.purpleInk
             if !tier.isEmpty{Text(tier).font(.caption).foregroundStyle(kind=="Health" && !generated ? pill : Color.white).padding(.horizontal,10).padding(.vertical,4).background(kind=="Health" && !generated ? pill.opacity(0.12) : pill,in:Capsule())}
-        }.padding().background(Color(bg),in:RoundedRectangle(cornerRadius:24))}.foregroundStyle(Color(ink))
+        }.padding().background(bg,in:RoundedRectangle(cornerRadius:24))}.foregroundStyle(VaultStyle.ink).buttonStyle(.plain).listRowBackground(Color.clear)
     }}
 }
 
@@ -512,6 +526,9 @@ struct BrowseView:View{
     @State private var offset=0
     @State private var showTrait=false
     var body:some View{VStack{
+        if store.studies.isEmpty && query.isEmpty {
+            SectionCover(label:"Research catalog",title:"Find a study",art:"browse",compact:true).padding(.horizontal)
+        }
         Form{
             TextField("Trait, study, gene or SNP",text:$query).autocorrectionDisabled()
             if showTrait{TextField("Trait filter (optional)",text:$trait)}
@@ -522,7 +539,7 @@ struct BrowseView:View{
         // Example searches make the empty state useful.
         if store.studies.isEmpty{HStack{Text("Try:").font(.footnote);ForEach(["Type 2 diabetes","APOE"],id:\.self){example in Button(example){query=example;offset=0;store.browse(example,trait,semantic:semantic)}.buttonStyle(.bordered).buttonBorderShape(.capsule)}}.padding(.horizontal)}
         // One card per study: UKB-style traits have many variant rows with the same title and abstract, which read as duplicates.
-        List(Array(Dictionary(grouping:store.studies,by:{$0.text("study_accession")}).map{($0.value.first!,$0.value.count)}.sorted{$0.0.text("study_accession")<$1.0.text("study_accession")}),id:\.0.id){study,variants in Button{store.selectedStudy=study}label:{VStack(alignment:.leading,spacing:6){Text(study.text("disease_trait")).font(.custom("SpaceGrotesk-Bold",size:17,relativeTo:.headline));Text(study.text("study")).font(.custom("SpaceGrotesk-Regular",size:15,relativeTo:.subheadline)).foregroundStyle(.secondary);Text([variants>1 ? "\(variants) variants analyzed" : study.text("strongest_snp_risk_allele"),study.text("study_accession"),study.text("confidenceBand","Research finding")].filter{!$0.isEmpty}.joined(separator:" • ")).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))}}.tint(.primary)}
+        List(Array(Dictionary(grouping:store.studies,by:{$0.text("study_accession")}).map{($0.value.first!,$0.value.count)}.sorted{$0.0.text("study_accession")<$1.0.text("study_accession")}),id:\.0.id){study,variants in Button{store.selectedStudy=study}label:{VStack(alignment:.leading,spacing:6){Text(study.text("disease_trait")).font(VaultStyle.cardTitle);Text(study.text("study")).font(.custom("SpaceGrotesk-Regular",size:15,relativeTo:.subheadline)).foregroundStyle(.secondary);Text([variants>1 ? "\(variants) variants analyzed" : study.text("strongest_snp_risk_allele"),study.text("study_accession"),study.text("confidenceBand","Research finding")].filter{!$0.isEmpty}.joined(separator:" • ")).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption))}}.tint(.primary)}
         // Page 1 has no Previous; hiding it beats a faint disabled button.
         if !store.studies.isEmpty{HStack{if offset>0{Button("Previous"){offset=max(0,offset-50);store.browse(query,trait,semantic:semantic,offset:offset)}.disabled(store.busy)};Spacer();Button("Next"){offset+=50;store.browse(query,trait,semantic:semantic,offset:offset)}.disabled(store.busy)}.padding()}
     }.vaultScreen().navigationTitle("Browse research")}
@@ -613,7 +630,7 @@ struct StudyView:View{
     private var hasCommentary:Bool{store.commentaryStudyId==record.id && !store.commentary.isEmpty}
     private var effectLabel:String{reportedEffectLabel(record)}
     var body:some View{List{
-        Section{Text(record.text("disease_trait")).font(VaultStyle.heading(28))}
+        Section{IllustratedLabel(title:record.text("disease_trait"),art:"browse")}.listRowBackground(Color.clear)
         let match = store.resultFor(record.id)
         if let result=match{
             Section{ResultView(record:result,showTrait:false)}
@@ -756,7 +773,12 @@ struct ResultsView:View{
     }
     var body:some View{List{
         Section{
-            Text("\(store.resultCount.formatted()) saved study matches").font(VaultStyle.heading(20))
+            if store.vaultExists && !store.dataUnlocked {
+                SectionCover(label:"Vault locked",title:"Your matches",art:"matches",compact:true)
+                Button("Unlock saved data",action:store.unlockSavedData).disabled(store.busy)
+            } else {
+                IllustratedLabel(title:"\(store.resultCount.formatted()) saved study matches",art:"matches")
+            }
             Button("Run all studies",action:store.runAll).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy||store.variantCount==0)
             Button("Export results as TSV"){do{export("monadic-results.tsv",try store.exportResults())}catch{store.error=error.localizedDescription}}.disabled(store.resultCount==0)
             Button("Import saved results",action:importResults)
@@ -866,9 +888,12 @@ struct ChatView:View{
                 }.padding().background(VaultStyle.canvas,in:RoundedRectangle(cornerRadius:12)).listRowSeparator(.hidden)
             }
             if store.messages.isEmpty{
-                // A quiet brand moment on the empty conversation: the star and a greeting instead of a bare instruction.
-                HStack(spacing:10){Image("vault_star").resizable().scaledToFit().frame(width:36,height:36);Text("Ask about your results").font(VaultStyle.heading(26))}
+                SectionCover(label:"DNA chat",title:"Ask about your results",art:"chat",compact:true)
+                if store.vaultExists && !store.dataUnlocked {
+                    Button("Unlock your matches",action:store.unlockSavedData).disabled(store.busy)
+                } else {
                 Text(store.resultCount==0 ? "Chat answers questions about your research matches. Add your DNA file on Home first." : !store.shareResultsWithLLM ? "Tap Share my matches above to begin. Your matches go only to the provider shown." : "Ask anything about your results, or start with a suggestion. Research looks at a question from 10 angles for a detailed answer.").foregroundStyle(.secondary)
+                }
                 if store.resultCount>0{
                     // Two short suggestions plus an expander, instead of a wall of chips.
                     ForEach(chatSuggestions.prefix(moreQuestions ? chatSuggestions.count : 2),id:\.self){suggestion in Button(suggestion){message=suggestion}.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(VaultStyle.purpleInk).overlay(Capsule().stroke(VaultStyle.purpleInk.opacity(0.5),lineWidth:1))}
@@ -923,7 +948,7 @@ struct ChatView:View{
         HStack(spacing:4){
             PhotosPicker(selection:$pickedPhotos,maxSelectionCount:6,matching:.images){Image(systemName:"photo")}.disabled(!store.shareResultsWithLLM || store.busy)
             Button{showDocPicker=true}label:{Image(systemName:"paperclip")}.disabled(!store.shareResultsWithLLM || store.busy)
-            TextField("Ask about your findings",text:$message,axis:.vertical).lineLimit(1...5).textFieldStyle(.roundedBorder).layoutPriority(1).disabled(!store.shareResultsWithLLM || store.busy)
+            TextField("Ask about your findings",text:$message,axis:.vertical).lineLimit(1...5).padding(12).background(Color.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(VaultStyle.purpleInk.opacity(0.35))).layoutPriority(1).disabled(!store.shareResultsWithLLM || store.busy)
             Button{store.sendChat(message){message=""}}label:{Image(systemName:"paperplane.fill")}.disabled(store.busy || !store.shareResultsWithLLM||(message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && store.chatAttachments.isEmpty))
         }.padding(.horizontal)
         .onChange(of:pickedPhotos){_,items in for item in items{Task{if let data=try? await item.loadTransferable(type:Data.self){
@@ -946,11 +971,15 @@ struct ChatView:View{
 }
 struct ReportsView:View{
     @EnvironmentObject var store:ExplorerStore
-    var openChat:()->Void
     var export:(String,String)->Void
     var body: some View {
         List {
+            SectionCover(label:"Monadic DNA",title:"Your reports",art:"reports")
+            if store.vaultExists && !store.dataUnlocked {
+                Button("Unlock your matches",action:store.unlockSavedData).disabled(store.busy)
+            } else {
             Text(store.resultCount==0 ? "Reports summarize your research matches. Add your DNA file on Home first." : "Each report reads your \(store.resultCount.formatted()) research matches (studies that match your DNA)\(store.personalized ? " and what you told us about yourself" : "").")
+            }
             ProviderConsent()
             Text("Reports summarize your matches and may suggest follow-up questions.")
             // Timing, passes and provider details live behind one help row, not three paragraphs.
@@ -960,17 +989,10 @@ struct ReportsView:View{
             }.font(.footnote)
             ReportCards{kind in if !store.busy && store.resultCount>0{store.generateReport(kind)}}.listRowSeparator(.hidden)
             if !store.report.isEmpty {
-                Section(store.reportTitle) {
-                    MarkdownText(store.report).font(.body).textSelection(.enabled)
-                    Button("Open report"){store.reportSheetOpen=true}
-                    Button("Export Markdown report") { export("monadic-report.md", store.report) }
-                }
-            }
-            if !store.reportQuestions.isEmpty {
-                Section("Ask a follow-up") {
-                    ForEach(store.reportQuestions, id: \.self) { question in
-                        Button(question) { store.chatDraft=question;openChat() }
-                    }
+                Button("Export Markdown report") { export("monadic-report.md", store.report) }
+                if let kind=reportKinds.first(where:{store.reportTitle=="\($0.0) report"})?.0 {
+                    Button("Regenerate \(kind) report"){store.generateReport(kind)}
+                        .disabled(store.busy || store.resultCount==0)
                 }
             }
         }.vaultScreen().vaultTitle("Reports")
@@ -984,6 +1006,7 @@ struct YouView<Vault:View>:View{
     // Personalization is collapsed by default, so Health and Your data are visible without scrolling.
     @State private var aboutOpen=false
     var body:some View{Form{
+        SectionCover(label:"Personalization",title:"About you",art:"you")
         Section{Text("Optional details make Chat and Reports specific to you. They are encrypted on this device, included in optional iCloud sync, and shared with your selected AI provider only when you allow it.")}
         if !store.dataUnlocked{Button("Unlock to edit",action:store.unlockSavedData).disabled(store.busy)}
         else {
@@ -1012,7 +1035,7 @@ struct YouView<Vault:View>:View{
             },footer:{Text("Optional. When enabled with AI sharing, prompt summaries may include 30-day averages and latest blood pressure or weight. Raw Health records stay on this device.")})
         }
         Section("Your data"){
-            NavigationLink("Vault and backups"){vault()}
+            NavigationLink { vault() } label: { IllustratedLabel(title:"Vault and backups",art:"vault") }.listRowBackground(VaultStyle.sage)
             if store.dataUnlocked{Button("Lock data",action:store.lockData).disabled(store.busy)}
         }
         if store.dataUnlocked{Text("Changes save automatically.").font(.footnote).foregroundStyle(.secondary)}
@@ -1025,7 +1048,7 @@ struct VaultView:View{
     @State private var confirmDelete=false
     private var syncBinding:Binding<Bool>{Binding(get:{store.syncEnabled},set:{store.setSync($0)})}
     var body:some View{Form{
-        VaultArt(name:"vault").listRowBackground(Color.clear)
+        SectionCover(label:"Vault",title:"Private on-device data",art:"vault")
         Section("On-device genetic data"){
             Text("Your DNA, results and personalization are kept in an encrypted database on this device. Unlocking needs your device authentication, and locking closes it.")
             Text(store.dataUnlocked ? "Key protection: \(store.protection)" : "Locked. Your data stays encrypted until you unlock it.").font(.footnote)
@@ -1053,6 +1076,7 @@ struct VaultView:View{
 struct SettingsView:View{
     @EnvironmentObject var store:ExplorerStore
     var body:some View{Form{
+        SectionCover(label:"AI settings",title:"Your AI provider",art:"settings")
         Section("Research and account backend"){
             TextField("HTTPS origin",text:$store.backend).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
             Text("DNA imports are processed on this device. Chat study retrieval also sends your question and text attachments, or generated research terms, to this backend. AI prompts go to the provider below; optional sync uploads encrypted vault records to iCloud.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote))
@@ -1086,7 +1110,8 @@ struct AccountView: View {
     private let names=["overview":"Overview","healthspan":"Healthspan","top_traits":"Top traits"]
     var body: some View {
         Form {
-            Section("Premium") {
+            SectionCover(label:"Your account",title:"Premium",art:"premium")
+            Section {
                 Text(store.premiumActive ? "Premium is active." : "Research in Chat and the Healthspan, Top traits and Overview reports are part of Premium. Chat and the Health report are free.")
                 if !billing.passes.isEmpty{Text("Unused report passes: "+billing.passes.map{"\(names[$0.key] ?? $0.key) (\($0.value))"}.sorted().joined(separator:", "))}
                 Text("Purchases are handled by the App Store and tied to your Apple ID. Monadic DNA does not keep customer or purchase records, and no sign-in is needed.").font(.footnote)
