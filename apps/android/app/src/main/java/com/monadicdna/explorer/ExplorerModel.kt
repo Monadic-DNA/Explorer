@@ -253,6 +253,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun unlockSavedData()=run("Unlocking saved data"){unlockData()}
     private fun wipeMemory() {
+        story=null
         storeHandle=null
         metadata=JSONObject();resultCount=0;resultsVersion++;messages.clear();report="";reportQuestions=emptyList();selectedStudy=null;dashboard=null
         restoreCustomization(JSONObject());dataUnlocked=false;syncEnabled=false
@@ -420,6 +421,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         val format=formatNames[metadata.optString("detectedFormat")]?.let{" from $it"}.orEmpty()
         // Matching the bundled catalog takes seconds, so it follows the import directly.
         val matches=runAllData()
+        if(matches>0) presentStory(true,true)
         notice="Imported ${metadata.optInt("count").grouped()} variants$format and found ${matches.grouped()} research matches."
     }
     suspend fun refreshResults() {
@@ -648,6 +650,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         unlockData()
         withContext(Dispatchers.Default){Core.call("store_import_results",storeInput("content" to content,"fileName" to name,"now" to Instant.now().toString()))}
         refreshResults();refreshDashboard();queueSync()
+        if(resultCount>0) presentStory(true,true)
     }
     /** Deletes this device's data. The cloud copy stays, so this device or another can restore it. */
     fun deleteVault()=run("Deleting saved data"){
@@ -914,6 +917,39 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         persistWork()
         onSent()
     }
+    var story by mutableStateOf<JSONObject?>(null)
+    var storyIntro by mutableStateOf(false)
+        private set
+
+    private suspend fun presentStory(intro:Boolean,automatic:Boolean=false) {
+        val input=storeInput()
+        val key=storeInput("key" to "intro_seen")
+        val identity=metadata.optString("fileHash").ifBlank { "imported" }
+        if(automatic && Core.call("store_get_value",key)==identity) return
+        val book=withContext(Dispatchers.Default){Core.obj("store_story",input)}
+        if(book.getJSONArray("first").length()==0) {
+            if(!automatic) notice="There aren’t enough well-supported matches for an illustrated story yet."
+            return
+        }
+        if(automatic) Core.call("store_set_value",key.put("value",identity))
+        storyIntro=intro
+        story=book
+    }
+
+    fun openStory(intro:Boolean=false)=run("Gathering your discoveries") {
+        if(!dataUnlocked) unlockData()
+        presentStory(intro)
+    }
+
+    fun writeStory()=runScoped("Writing chapter openings",TaskKind.AI) {
+        val book=story ?: return@runScoped
+        check(premiumActive && shareResultsWithLLM){"Premium and AI sharing are required."}
+        val response=complete(Core.obj("story_prompt",book))
+        ensureActiveTask()
+        if(story!==book || !shareResultsWithLLM || !premiumActive) return@runScoped
+        story=Core.obj("store_story_save",storeInput("key" to book.getString("key"),"response" to response))
+    }
+
     fun generateReport(kind: String) = runScoped("Generating $kind report",TaskKind.AI) {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(resultCount>0){ "Add your DNA file first so there are matches to report on." }

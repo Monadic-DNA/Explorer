@@ -122,7 +122,7 @@ pub fn import_genotype(handle: u64, bytes: Vec<u8>, file_name: &str) -> Result<V
     with(handle, |store| {
         let tx = store.conn.transaction().map_err(sql)?;
         if meta(&tx, "fileHash")?.as_deref() != Some(hash.as_str()) {
-            tx.execute_batch("DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes;").map_err(sql)?;
+            tx.execute_batch("DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes; DELETE FROM meta WHERE key='dna_story';").map_err(sql)?;
         }
         tx.execute("DELETE FROM genotypes", []).map_err(sql)?;
         {
@@ -329,7 +329,7 @@ fn interests(conn: &Connection, input: &Value) -> Result<Value,String> {
     serde_json::from_str(&raw).map_err(|_| "Invalid interests".into())
 }
 
-fn interest_filter(conn:&Connection) -> Result<Option<String>,String> {
+pub(crate) fn interest_filter(conn:&Connection) -> Result<Option<String>,String> {
     let topics = interests(conn,&Value::Null)?;
     Ok(topic_filter(array(&topics).iter().flat_map(|v| topic_terms(v.as_str().unwrap_or("")).iter().copied())))
 }
@@ -473,7 +473,7 @@ fn import_results(store: &Store, input: &Value) -> Result<Value, String> {
     results::validate_snapshot(&json!({"version":1,"results":rows}))?;
     let tx = store.conn.unchecked_transaction().map_err(sql)?;
     // As before, importing a results file replaces the saved results.
-    tx.execute_batch("DELETE FROM results; DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes;").map_err(sql)?;
+    tx.execute_batch("DELETE FROM results; DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes; DELETE FROM meta WHERE key='dna_story';").map_err(sql)?;
     upsert(&tx, rows, "imported")?;
     touch(&tx, "imported-results")?;
     touch(&tx, "results")?;
@@ -543,6 +543,8 @@ pub fn dispatch(op: &str, input: &Value) -> Result<Value, String> {
         "store_trait_note" => trait_note(&store.conn,input),
         "store_interests" => interests(&store.conn,input),
         "store_favorite" => favorite(&store.conn, input),
+        "store_story" => crate::story::plan(&store.conn),
+        "store_story_save" => crate::story::save(&store.conn,input),
         "store_daily_discovery" => daily_discovery(&store.conn, input),
         "store_result_count" => result_count(&store.conn).map(|n| json!(n)),
         // The Home dashboard: category counts plus the highlight insight over every saved result.

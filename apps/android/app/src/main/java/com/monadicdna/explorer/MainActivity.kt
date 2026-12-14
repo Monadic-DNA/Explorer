@@ -138,6 +138,7 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
     LaunchedEffect(model.digestRequested) {
         if(model.digestRequested) {
             model.digestRequested=false
+            model.story=null
             model.selectedStudy=null
             model.reportSheetOpen=false
             selectTab("Results")
@@ -196,7 +197,10 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
             }
         }
     }
-    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!,onContinueChat={model.continueInChat(model.selectedStudy!!);model.selectedStudy=null;selectTab("Chat")})}}
+    if(model.dataUnlocked && !model.locking) model.story?.let { book ->
+        StoryReader(model,book,{model.story=null;selectTab("Account")}) { html -> savePdf("My DNA Story",html) }
+    }
+    if(model.selectedStudy!=null) ModalBottomSheet(onDismissRequest={model.selectedStudy=null;model.commentary=""},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){Column(Modifier.navigationBarsPadding()){Messages(model);StudyScreen(model,model.selectedStudy!!,onContinueChat={model.continueInChat(model.selectedStudy!!);model.selectedStudy=null;model.story=null;selectTab("Chat")})}}
     if(model.reportSheetOpen&&model.report.isNotEmpty())ReportSheet(model,{selectTab("Chat")}){title,html->savePdf(title,html)}
 }
 
@@ -523,6 +527,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
                         val note=remember(result,model.notesVersion){model.note(result.getInt("studyId"))}
                         Text(note,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,modifier=Modifier.padding(vertical=8.dp))
                     }
+                    if(weekly) StoryScene(sceneName(result.optString("traitName")),Modifier.fillMaxWidth().height(145.dp))
                     ResultCard(result){
                         val id=result.getInt("studyId")
                         if(art!=null) model.openTraitNotification(id) else model.loadStudy(id)
@@ -545,7 +550,7 @@ private fun consentDestination(value: String, key: String): String {
     return (if(value.endsWith("/"))safe else safe.removeSuffix("/")).let{if(key.isEmpty())it else it.replace(key,"[hidden]")}
 }
 
-@Composable private fun Consent(model: ExplorerModel,revokeLabel: String="Revoke"){
+@Composable internal fun Consent(model: ExplorerModel,revokeLabel: String="Revoke"){
     val config=model.resolvedAIConfig()
     val provider=config.getString("displayName")
     val endpoint=consentDestination(config.getString("endpoint"),model.apiKey)
@@ -846,7 +851,7 @@ private fun renderPdf(context: android.content.Context, title: String, html: Str
 }
 
 /** Shares the actual PDF through the native sheet. */
-private fun sharePdf(context: android.content.Context, title: String, html: String){
+internal fun sharePdf(context: android.content.Context, title: String, html: String){
     renderPdf(context,title,html){file->
         if(file==null)return@renderPdf
         val uri=androidx.core.content.FileProvider.getUriForFile(context,"com.monadicdna.explorer.fileprovider",file)
@@ -894,6 +899,7 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Text("Health is free. Premium unlocks Healthspan, Top traits, and Overview; one report pass generates one report.",style=MaterialTheme.typography.bodySmall)
         Text("Generation can take a few minutes, depending on your provider and the report. Educational research, not medical advice.",style=MaterialTheme.typography.bodySmall)
     }
+    if(model.resultCount>0 || model.dataVault.exists) StoryLinks(model)
     ReportCards(model){kind->if(!model.busy && model.resultCount>0) model.generateReport(kind)}
     AccessNeeded(model,openAccount)
     if(model.report.isNotEmpty()){
@@ -1031,6 +1037,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             DiscoveryHome(model,matches){go("Chat")}
         } else if(ready){
             DiscoveryHome(model,matches){go("Chat")}
+            StoryLinks(model)
             Text("${variants.grouped()} variants • ${model.resultCount.grouped()} matches • ${model.storageMessage}",style=MaterialTheme.typography.bodySmall)
             Button(onClick={go("Reports")},enabled=!model.busy){Text("Get my free Health report")}
             // Results at a glance, as on the web's /explore dashboard.

@@ -150,8 +150,10 @@ struct VaultHero: View {
                     .font(.subheadline.bold()).padding(.horizontal,14).padding(.vertical,12)
                     .foregroundStyle(VaultStyle.ink).background(VaultStyle.gold,in:Capsule()) }
             }.frame(maxWidth:.infinity,alignment:.leading)
-            CompanionOwl().frame(maxWidth:typeSize >= .xxLarge ? 100 : 155)
-                .accessibilityHidden(true)
+            Group {
+                if label=="DAILY DISCOVERY" { StoryScene(name:storySceneName(title)) }
+                else { CompanionOwl() }
+            }.frame(maxWidth:typeSize >= .xxLarge ? 100 : 155).accessibilityHidden(true)
         }.padding(.vertical,20).padding(.leading,18).padding(.trailing,8)
             .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:26))
     }
@@ -275,9 +277,13 @@ struct DiscoveryPostcard: View {
         ZStack(alignment:.top) {
             VaultStyle.canvas
             ink.frame(height:75)
-            Image("vault_home_owl_peek").resizable().frame(width:240,height:103)
-            Image("vault_" + (card["art"] ?? "dial_traits")).resizable().scaledToFit()
-                .frame(width:58,height:58).position(x:312,y:41)
+            if card["fact"] != nil,let title=card["title"] {
+                Image("vault_story_"+storySceneName(title)).resizable().scaledToFit().frame(width:160,height:96)
+            } else {
+                Image("vault_home_owl_peek").resizable().frame(width:240,height:103)
+                Image("vault_" + (card["art"] ?? "dial_traits")).resizable().scaledToFit()
+                    .frame(width:58,height:58).position(x:312,y:41)
+            }
             line(science ? "T H E   S C I E N C E" : "A   D N A   D I S C O V E R Y",110,10,bold)
             if let fact=card["fact"] {
                 line(card["title"] ?? "",147,23,serif,2)

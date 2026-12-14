@@ -414,3 +414,43 @@ fn interests_mix_topics_and_notes_stay_out_of_results() {
     assert_eq!(call("store_interests",json!({"store":reopened,"topics":[]})).unwrap(),json!([]));
     store_close(reopened);
 }
+
+#[test]
+fn illustrated_story_is_grounded_private_and_repeatable() {
+    let dir=temp("story");
+    for name in ["Factor VII activity","CD25 on memory B cell"] {
+        assert_eq!(call("story_scene",json!({"name":name})).unwrap(),"lab");
+    }
+    let store=open(&dir,10);
+    let input=json!({"store":store});
+    assert_eq!(call("store_story",input.clone()).unwrap()["first"],json!([]));
+    ok(store_import_genotype(store,DNA.as_bytes().to_vec(),"sample.txt".into()));
+    let studies=["Coffee intake","Coffee consumption","Freckles","Music perception","Sleep duration",
+        "Memory","Walking pace","Longevity","Height","Heart rate","Hormone levels","Bitter taste","Food intake","Chronotype"]
+        .iter().enumerate().map(|(i,name)|json!({"id":i+1,"study_accession":format!("GCST{i}"),"study":"PRIVATE",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0.2",
+            "ci_text":"unit increase","initial_sample_size":"20,000","p_value":"1e-10","pvalue_mlog":"10"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    let book=call("store_story",input.clone()).unwrap();
+    assert_eq!(book["first"].as_array().unwrap().len(),5);
+    let chapters=book["chapters"].as_array().unwrap();
+    assert!(chapters.len()>=6);
+    assert!(!book.to_string().contains("Hormone levels"));
+    assert!(!book.to_string().contains("rs1"));
+    assert_eq!(chapters.iter().flat_map(|c|c["items"].as_array().unwrap()).filter(|r|r["scene"]=="coffee").count(),1);
+    let prompt=call("story_prompt",book.clone()).unwrap().to_string();
+    for private in ["PRIVATE","GCST","genotype","rs1","riskAllele"] {assert!(!prompt.contains(private));}
+    let save=|response:Value|call("store_story_save",json!({"store":store,"key":book["key"],"response":response.to_string()}));
+    let mut response=chapters.iter().enumerate().map(|(i,_)|json!({"chapter":i,"opening":"Picture a quiet morning.","question":"When do you feel rested?"})).collect::<Vec<_>>();
+    let new=save(json!(response)).unwrap();
+    assert!(new["enhanced"]==true);
+    response[0]["opening"]=json!("Your risk is high.");
+    assert!(save(json!(response)).is_err());
+    assert_eq!(new,call("store_story",input.clone()).unwrap());
+    let mut unsafe_book=new;
+    unsafe_book["chapters"][0]["items"][0]["name"]=json!("<script>");
+    let html=call("story_html",json!({"book":unsafe_book,"coverName":"A & B"})).unwrap();
+    assert!(html.as_str().unwrap().contains("For A &amp; B"));
+    assert!(html.as_str().unwrap().contains("&lt;script&gt;"));
+    store_close(store);
+}

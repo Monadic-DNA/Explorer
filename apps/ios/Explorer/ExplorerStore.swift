@@ -210,6 +210,7 @@ import UIKit
     }
     func unlockSavedData(){work("Unlocking saved data"){try await self.unlockData()}}
     private func wipeMemory(){
+        story=nil
         storeHandle=nil;billing.refreshPasses();dataUnlocked=false;syncEnabled=false;metadata=[:];resultCount=0;resultsVersion+=1;messages=[];researchAngles=[:];chatFollowups=[];report="";reportQuestions=[];selectedStudy=nil;commentary="";commentaryStudyId=0
         restoreCustomization(["fields":[:],"context":""])
     }
@@ -393,6 +394,7 @@ import UIKit
         let format=(metadata["detectedFormat"] as? String).flatMap{names[$0]}.map{" from \($0)"} ?? ""
         // Matching the bundled catalog takes seconds, so it follows the import directly.
         let matches=try await self.runAllData()
+        if matches>0 { try await self.presentStory(intro:true,automatic:true) }
         self.notice="Imported \(self.variantCount.formatted()) variants\(format) and found \(matches.formatted()) research matches."
     }}
     func refreshResults() throws{resultCount=try Core.call("store_result_count",try storeInput()) as? Int ?? 0;resultsVersion+=1}
@@ -599,6 +601,7 @@ import UIKit
         let data=try self.readFile(url)
         _=try Core.call("store_import_results",try self.storeInput(["content":String(decoding:data,as:UTF8.self),"fileName":url.lastPathComponent,"now":ISO8601DateFormatter().string(from:Date())]))
         try self.refreshResults();try await self.refreshTraitNotifications();self.queueSync()
+        if self.resultCount>0 { try await self.presentStory(intro:true,automatic:true) }
     }}
     /// Deletes this device's data. The cloud copy stays, so this device or another can restore it.
     func deleteVault(){work("Deleting saved data"){
@@ -878,6 +881,39 @@ import UIKit
         self.persistWork()
         onSent()
     }}
+    @Published var story:StoryBook?
+    private(set) var storyIntro=false
+    private func presentStory(intro:Bool,automatic:Bool=false) async throws {
+        let input=try storeInput()
+        let identity=metadata["fileHash"] as? String ?? "imported"
+        if automatic,try Core.call("store_get_value",storeInput(["key":"intro_seen"])) as? String == identity { return }
+        let book=try await Task.detached { try StoryBook(Core.object("store_story",input)) }.value
+        try Task.checkCancellation()
+        guard !book.first.isEmpty else {
+            if !automatic { notice="There aren’t enough well-supported matches for an illustrated story yet." }
+            return
+        }
+        if automatic { _=try Core.call("store_set_value",storeInput(["key":"intro_seen","value":identity])) }
+        storyIntro=intro
+        story=book
+    }
+    func openStory(intro:Bool=false) {
+        work("Gathering your discoveries") {
+            if !self.dataUnlocked { try await self.unlockData() }
+            try await self.presentStory(intro:intro)
+        }
+    }
+    func writeStory() {
+        work("Writing chapter openings",aiOperation:true) {
+            try self.ensureAISharing()
+            guard let book=self.story,self.premiumActive else { return }
+            let response=try await self.complete(Core.object("story_prompt",book.raw))
+            try self.ensureAISharing()
+            guard self.story?.key==book.key,self.premiumActive else { return }
+            self.story=try StoryBook(Core.object("store_story_save",self.storeInput(["key":book.key,"response":response])))
+        }
+    }
+
     func generateReport(_ kind:String){work("Generating report",aiOperation:true){
         guard self.shareResultsWithLLM else{throw Core.Failure(message:"Confirm sharing results with the selected provider first")}
         guard self.resultCount>0 else{throw Core.Failure(message:"Add your DNA file first so there are matches to report on")}

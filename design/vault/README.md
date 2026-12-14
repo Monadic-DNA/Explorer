@@ -9,6 +9,7 @@ Both apps follow Vault's light canvas, charcoal brand panels and buttons, rounde
 Trait classification still comes from `explorer-core` (`preview_category`). Health-related results use Vault's green palette, sleep/energy yellow, body composition blue, and other findings purple. Colors indicate subject matter, never severity or medical advice. No artwork implies a result that the shared core has not calculated.
 
 Run `python3 scripts/draw-discoveries.py` from the repository root to regenerate the illustrated medallions and the owl poses and accessories. The original sleeping owl in `art/home-owl.svg` supplies the shared outlines.
+Run `python3 scripts/draw-story.py` to regenerate the twelve original SVG scenes for My DNA Story. The sync script renders them at 960 pixels for both phones. The app picks a bundled scene by trait name on the device.
 
 Run `python3 scripts/sync-vault-design.py` from any directory after updating the canonical files here (requires Inkscape). It regenerates Android colors, fonts and PNG resources and iOS asset catalogs and fonts. PNGs are rendered directly from the untouched SVG originals at 216 pixels for small Home illustrations, 360 for medallions, 640 for owl layers and 1,000 for other artwork to support both native asset pipelines without SVG runtime dependencies. Commit the generated resources so application builds require neither Inkscape nor the Vault checkout.
 

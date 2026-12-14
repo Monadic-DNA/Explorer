@@ -177,8 +177,8 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
     Surface(shape=RoundedCornerShape(26.dp),color=plum,contentColor=ivory) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start=18.dp,end=8.dp,top=20.dp,bottom=20.dp)) {
             val art = if(largeText) 76.dp else maxWidth * 0.46f
-            CompanionOwl(
-                Modifier.align(if(largeText) Alignment.TopEnd else Alignment.CenterEnd).size(art))
+            val position=Modifier.align(if(largeText) Alignment.TopEnd else Alignment.CenterEnd).size(art)
+            if(label=="DAILY DISCOVERY") StoryScene(sceneName(title),position) else CompanionOwl(position)
             Column(Modifier.padding(end=if(largeText) 10.dp else art),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(label,color=gold,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,
                     modifier=if(largeText) Modifier.padding(end=art).heightIn(min=art) else Modifier)

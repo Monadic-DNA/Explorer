@@ -211,7 +211,7 @@ fn apply(store: &mut Store, input: &Value) -> Result<Value, String> {
                 }
                 for key in ["detectedFormat", "fileHash", "fileName", "importedAt"] { if let Some(v) = header[key].as_str() { set_meta(&tx, key, v)?; } }
                 if replaced_local {
-                    tx.execute_batch("DELETE FROM results WHERE source='catalog'; DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes;").map_err(sql)?;
+                    tx.execute_batch("DELETE FROM results WHERE source='catalog'; DELETE FROM favorites; DELETE FROM journal; DELETE FROM trait_notes; DELETE FROM meta WHERE key='dna_story';").map_err(sql)?;
                 }
                 set_revision(&tx, record, revision, Some(version), None)?;
                 tx.commit().map_err(sql)?;

@@ -57,8 +57,13 @@ internal fun discoveryBitmap(context:Context, card:JSONObject, theme:String, qr:
         canvas.drawBitmap(art,null,Rect(x,y,x+w,y+h),Paint(Paint.FILTER_BITMAP_FLAG))
     }
     canvas.drawRect(0f,0f,360f,75f,paint)
-    image(R.drawable.vault_home_owl_peek,60,0,240,103)
-    image(illustrations[card.optString("art")] ?: R.drawable.vault_dial_traits,283,12,58)
+    if(card.has("fact")) {
+        val key=Core.call("story_scene",json("name" to card.optString("title"))) as String
+        image(scenes.getValue(key),100,0,160,96)
+    } else {
+        image(R.drawable.vault_home_owl_peek,60,0,240,103)
+        image(illustrations[card.optString("art")] ?: R.drawable.vault_dial_traits,283,12,58)
+    }
     fun centered(text:String,y:Float,size:Float,font:Int,lines:Int=1,x:Float=180f,width:Int=316) {
         val style=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface=ResourcesCompat.getFont(context,font)

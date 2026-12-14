@@ -76,8 +76,8 @@ pub fn flags(v: &Value) -> Value {
 }
 pub fn evidence(v: &Value) -> Value {
     let normalized = text(v, "pValue").replace(char::is_whitespace, "");
-    let normalized = regex::Regex::new("(?i)x10\\^")
-        .unwrap()
+    static POWER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let normalized = POWER.get_or_init(|| regex::Regex::new("(?i)x10\\^").unwrap())
         .replace(&normalized, "e");
     let p = float(&normalized)
         .filter(|n| n.is_finite() && *n > 0.0)
@@ -86,8 +86,8 @@ pub fn evidence(v: &Value) -> Value {
                 .filter(|n| n.is_finite() && *n > 0.0)
                 .map(|n| 10f64.powf(-n))
         });
-    let n = regex::Regex::new(r"\d[\d,]*")
-        .unwrap()
+    static COUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = COUNT.get_or_init(|| regex::Regex::new(r"\d[\d,]*").unwrap())
         .find_iter(text(v, "sampleSize"))
         .filter_map(|m| m.as_str().replace(',', "").parse::<u64>().ok())
         .max();

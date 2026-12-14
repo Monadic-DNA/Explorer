@@ -172,4 +172,27 @@ class DiscoveryHomeTest {
         ui.onNodeWithText("Delete").performClick()
         ui.onNodeWithText("Add a note").assertExists()
     }
+
+    @Test fun shortIntroductionOpensMatchesAndLeadsToBook() {
+        var selected=0
+        var read=false
+        val pages=listOf("Coffee intake" to "coffee","Chronotype" to "moon").mapIndexed { index,(name,scene) ->
+            json("name" to name,"scene" to scene,"id" to index+1,"finding" to "A sample match.",
+                "fact" to "A sample fact.","evidence" to "Moderate GWAS evidence")
+        }
+        ui.runOnIdle {
+            ui.activity.setContent { VaultTheme {
+                Column(Modifier.systemBarsPadding().padding(20.dp)) {
+                    FirstDiscoveries(pages,{selected=it}){read=true}
+                }
+            }}
+        }
+        ui.onNodeWithText("Discovery 1 of 2").assertIsDisplayed()
+        ui.onAllNodesWithText("Explore this match",substring=true).onFirst().performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(1,selected) }
+        ui.onNodeWithText("Next discovery",substring=true).performClick()
+        ui.onNodeWithText("Discovery 2 of 2").assertIsDisplayed()
+        ui.onNodeWithText("Open My DNA Story").performClick()
+        ui.runOnIdle { assertEquals(true,read) }
+    }
 }

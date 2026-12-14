@@ -175,3 +175,9 @@ Every record is encrypted with AES-256-GCM under a key derived from the sync key
 - Android: `connectedDebugAndroidTest` runs the store, public-sample and two-device sync tests against an in-memory cloud.
 - iOS: `PublicSampleTests` and `SecureDataVaultTests` in Xcode.
 - A real new-phone restore needs a Google account (Android) or iCloud (iOS) and a second device.
+
+## My DNA Story
+
+The shared core ranks matched traits locally. The encrypted database stores the current book in `dna_story` and the DNA file identifier for the automatic introduction in `intro_seen`. Home and Reports can replay the introduction. The app reuses saved reflections only while the chapter content matches.
+
+The optional AI request contains chapter themes, chapter indices and selected trait names. Findings, study references and artwork come from the app. A name entered for a PDF stays in the reader until it closes and appears on the exported cover. The exported PDF contains personal findings outside the encrypted vault.

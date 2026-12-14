@@ -56,6 +56,7 @@ struct ExplorerView: View {
     @State private var selectedTab=0
     @State private var homeTopic:String?
     private func openDigest() {
+        store.story=nil
         UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingDigestKey)
         store.selectedStudy=nil
         store.reportSheetOpen=false
@@ -111,7 +112,13 @@ struct ExplorerView: View {
                 }.vaultScreen().vaultTitle("More")}.tabItem{Label("More",systemImage:"ellipsis")}.tag(4)
             }
         }
-        .sheet(item:$store.selectedStudy){record in NavigationStack{StudyView(record:record,go:{selectedTab=$0}).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
+        .fullScreenCover(isPresented:Binding(get:{store.story != nil && !store.locking},set:{if !$0 {store.story=nil}})) {
+            if let book=store.story {
+                StoryReader(book:book,intro:store.storyIntro,account:{store.story=nil;selectedTab=4;showAccount=true},go:{store.story=nil;selectedTab=$0})
+                    .environmentObject(store)
+            }
+        }
+        .sheet(item:Binding<Record?>(get:{store.story==nil ? store.selectedStudy : nil},set:{store.selectedStudy=$0})){record in NavigationStack{StudyView(record:record,go:{selectedTab=$0}).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
         // Fresh reports open full-screen; the inline copy on the Reports tab remains for revisiting.
         .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
         .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
@@ -180,6 +187,7 @@ struct HomeView<Results:View>:View{
             discovery
         } else if ready {
             discovery
+            StoryLinks()
             Button("Get my free Health report"){go(2)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy)
             // Results at a glance, as on the web's /explore dashboard.
             ResultsAtAGlance(results:{results("")})
@@ -821,6 +829,7 @@ struct ResultsView:View{
             }
         } else {
             ForEach(groupedRows,id:\.0.id) { record,variants in
+                if weekly { StoryScene(name:storySceneName(record.text("traitName"))).frame(height:145) }
                 if notes { Text(verbatim:store.note(record.id)).lineLimit(3) }
                 matchButton(record)
                 if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
@@ -1055,6 +1064,7 @@ struct ReportsView:View{
                 Text("Health is free. Premium unlocks Healthspan, Top traits, and Overview; one report pass generates one report.").font(.footnote)
                 Text("Generation can take a few minutes, depending on your provider and the report. Educational research, not medical advice.").font(.footnote)
             }.font(.footnote)
+            if store.resultCount>0 || store.vaultExists { StoryLinks() }
             ReportCards{kind in if !store.busy && store.resultCount>0{store.generateReport(kind)}}.listRowSeparator(.hidden)
             if !store.report.isEmpty {
                 Button("Export Markdown report") { export("monadic-report.md", store.report) }
