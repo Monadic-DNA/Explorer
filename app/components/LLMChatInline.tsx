@@ -115,6 +115,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
   // Also removed auto-focus to prevent scrolling to bottom on tab load
 
   const handleExampleClick = (question: string) => {
+    if (isLoading) return;
     setInputValue(question);
     inputRef.current?.focus();
     trackExampleQuestionClicked();
@@ -346,6 +347,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
   };
 
   const handleSendMessage = async (queryOverride?: string) => {
+    if (isLoading) return;
     const query = (queryOverride ?? inputValue).trim();
     if (!query) return;
 
@@ -374,6 +376,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         setInputValue(query);
         setError(errorMessage);
         setIsLoading(false);
+        setLoadingStatus('');
         return;
       }
     }
@@ -472,9 +475,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       let isFirstChunk = true;
 
       for await (const chunk of stream) {
-        // Once we get the first chunk, stop showing loading indicator
         if (isFirstChunk) {
-          setIsLoading(false);
           setLoadingStatus('');
           isFirstChunk = false;
         }
@@ -531,16 +532,8 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       setError(errorMessage);
       setInputValue(query);
 
-      // Remove only the empty failed exchange and keep the draft for retry.
-      setMessages(prev => {
-        const updated = [...prev];
-        const lastMsg = updated[updated.length - 1];
-        if (lastMsg?.role === 'assistant' && !lastMsg.content) {
-          updated.pop();
-          if (updated[updated.length - 1]?.role === 'user') updated.pop();
-        }
-        return updated;
-      });
+      setMessages(messages);
+    } finally {
       setIsLoading(false);
       setLoadingStatus('');
     }
@@ -589,7 +582,6 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       for await (const chunk of stream) {
         if (isFirstChunk) {
-          setIsLoading(false);
           setLoadingStatus('');
           isFirstChunk = false;
         }
@@ -618,15 +610,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       if (errorMessage.includes('429')) errorMessage = 'Rate limit exceeded. Please wait and try again.';
       setError(errorMessage);
       setInputValue(query);
-      setMessages(prev => {
-        const updated = [...prev];
-        const lastMsg = updated[updated.length - 1];
-        if (lastMsg?.role === 'assistant' && !lastMsg.content) {
-          updated.pop();
-          if (updated[updated.length - 1]?.role === 'user') updated.pop();
-        }
-        return updated;
-      });
+      setMessages(messages);
     } finally {
       setIsLoading(false);
       setLoadingStatus('');
@@ -817,7 +801,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
               <button className="chat-action-button" onClick={handlePrintChat}>
                 Print
               </button>
-              <button className="chat-action-button" onClick={handleClearChat}>
+              <button className="chat-action-button" disabled={isLoading} onClick={handleClearChat}>
                 Clear
               </button>
             </div>
@@ -983,7 +967,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
               );
             })}
 
-          {isLoading && (
+          {isLoading && loadingStatus && (
             <div className="chat-message assistant">
               <div className="message-icon">AI</div>
               <div className="message-content">
@@ -1028,6 +1012,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
                   <span className="attachment-size">({(file.size / 1024).toFixed(1)}KB)</span>
                   <button
                     className="attachment-remove"
+                    disabled={isLoading}
                     onClick={() => handleRemoveAttachment(idx)}
                     title="Remove attachment"
                   >
@@ -1082,7 +1067,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
                 <button className="chat-action-button" onClick={handlePrintChat}>
                   Print
                 </button>
-                <button className="chat-action-button" onClick={handleClearChat}>
+                <button className="chat-action-button" disabled={isLoading} onClick={handleClearChat}>
                   Clear
                 </button>
               </div>

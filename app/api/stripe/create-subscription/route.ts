@@ -174,15 +174,21 @@ export async function POST(request: NextRequest) {
       console.log(`[Stripe] Discount applied:`, discountInfo);
     }
 
-    // The embedded latest_invoice can omit its confirmation details. Read the
-    // invoice directly so the form receives the PaymentIntent client secret.
-    const confirmedInvoice = await stripe.invoices.retrieve(invoice.id, {
-      expand: ['confirmation_secret'],
-    });
-    const confirmationSecret = confirmedInvoice.confirmation_secret?.client_secret || invoice.confirmation_secret?.client_secret;
+    let confirmationSecret = invoice.confirmation_secret?.client_secret;
+    if (!confirmationSecret && invoice.amount_due !== 0) {
+      const refreshedInvoice = await stripe.invoices.retrieve(invoice.id, {
+        expand: ['confirmation_secret'],
+      });
+      confirmationSecret = refreshedInvoice.confirmation_secret?.client_secret;
+      if (!confirmationSecret) {
+        console.error(`[Stripe] Missing payment confirmation secret for invoice ${invoice.id}`);
+        return NextResponse.json(
+          { error: 'Unable to initialize invoice payment' },
+          { status: 502 }
+        );
+      }
+    }
 
-    // If there is no confirmation secret, for example a $0 invoice from a 100%
-    // discount, collect a payment method for future charges.
     if (!confirmationSecret) {
       console.log(`[Stripe] No payment required for $0 invoice - creating SetupIntent to collect payment method`);
 
