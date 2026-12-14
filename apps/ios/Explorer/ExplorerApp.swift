@@ -71,14 +71,14 @@ struct ExplorerView: View {
         VStack(spacing:0){
             // A first-time user has no vault yet, so there is nothing to lock or unlock.
             // Lock/unlock lives on Home and You; other tabs keep their whole top area for content.
-            if (store.dataUnlocked || store.vaultExists) && selectedTab==0{storageStatus}
+            if store.dataUnlocked && selectedTab==0{storageStatus}
             // Determinate work shows a bar; open-ended work (reports, chat) gets the Vault star loader. Home and Chat render their own indicators, so they skip this bar.
             if store.busy && selectedTab != 0 && selectedTab != 1{
                 if store.progress == nil{HStack{Spacer();VaultStarLoader();Spacer()}}
                 HStack{if let progress=store.progress{ProgressView(value:progress).frame(width:60)};Text(store.status).font(.custom("SpaceGrotesk-Regular",size:12,relativeTo:.caption));Spacer();if store.cancellable{Button("Cancel",action:store.cancel)}}.padding()
             }
             TabView(selection:$selectedTab){
-                NavigationStack{HomeView(importDNA:{startImport("dna")},go:{selectedTab=$0},results:{ResultsView(export:export,importResults:{startImport("results")})})}.tabItem{Label("Home",systemImage:"house")}.tag(0)
+                NavigationStack{HomeView(importDNA:{startImport("dna")},go:{selectedTab=$0},results:{topic in ResultsView(export:export,importResults:{startImport("results")},initialTopic:topic)})}.tabItem{Label("Home",systemImage:"house")}.tag(0)
                 NavigationStack{ChatView(personalize:{selectedTab=3})}.tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(1)
                 NavigationStack{ReportsView(openChat:{selectedTab=1},export:export)}.tabItem{Label("Reports",systemImage:"doc.text")}.tag(2)
                 NavigationStack{YouView(done:{selectedTab=0;if store.personalized{store.notice="Saved. Chat and reports will use what you told us about yourself."}},vault:{vault})}.tabItem{Label("You",systemImage:"person")}.tag(3)
@@ -127,8 +127,19 @@ struct HomeView<Results:View>:View{
     @EnvironmentObject var store:ExplorerStore
     var importDNA:()->Void
     var go:(Int)->Void
-    @ViewBuilder var results:()->Results
+    @ViewBuilder var results:(String)->Results
     @State private var question=""
+    @State private var topic: String?
+    private func afterUnlock(_ action: @escaping () -> Void) {
+        if store.dataUnlocked { action(); return }
+        store.work("Unlocking saved data") {
+            try await store.unlockData()
+            if store.dataUnlocked { action() }
+        }
+    }
+    private var discovery: some View {
+        DiscoveryHome(results:{ name in afterUnlock { topic = name } },chat:{ afterUnlock { go(1) } })
+    }
     private var ready:Bool{store.resultCount>0 && (store.personalized||store.personalizeSkipped)}
     var body:some View{ScrollView{VStack(alignment:.leading,spacing:18){
         if store.busy {
@@ -142,25 +153,14 @@ struct HomeView<Results:View>:View{
             }.frame(maxWidth:.infinity).padding(.vertical,48)
         } else {
         if !store.dataUnlocked && !store.vaultExists && store.restorable {
-            VaultHero()
-            Text("Your data is ready to restore").font(VaultStyle.heading(28))
-            Text("An encrypted copy of your DNA, results and personalization from your other device is available. Confirm it's you to restore it on this device.")
-            Button("Restore my data",action:store.unlockSavedData).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy)
+            VaultHero(label:"ENCRYPTED BACKUP",title:"Welcome back",blurb:"Restore your saved data from your other device.",button:"Restore my data",action:store.unlockSavedData)
         } else if !store.dataUnlocked && store.vaultExists {
-            VaultHero()
-            Text("Welcome back. Unlock your saved data to continue.").font(VaultStyle.heading(20))
+            discovery
         } else if ready {
-            // The ready Home opens on a dark brand panel with the user's own counts, so the first screen feels like their product, not a form.
-            VStack(alignment:.leading,spacing:8){
-                Image("vault_brand_mark").resizable().scaledToFit().frame(height:36)
-                Text("Your DNA. Your discoveries.").font(VaultStyle.heading(28)).foregroundStyle(.white)
-                Text("\(store.variantCount.formatted()) variants (SNP calls) • \(store.resultCount.formatted()) studies matching your DNA, analyzed on this device").font(.footnote).foregroundStyle(.white.opacity(0.75))
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(22).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:28))
-            // The step rail becomes a compact status line once setup is done; actions lead.
-            Text("DNA file added • \(store.personalized ? "Personalization saved" : "Personalization skipped")").font(.footnote).foregroundStyle(.secondary)
+            discovery
             Button("Get my free Health report"){go(2)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy)
             // Results at a glance, as on the web's /explore dashboard.
-            ResultsAtAGlance(results:{results()})
+            ResultsAtAGlance(results:{results("")})
             Text("Ask about your DNA").font(VaultStyle.heading(28))
             Text("Chat answers questions using your \(store.resultCount.formatted()) research matches\(store.personalized ? " and what you told us about yourself" : "").")
             TextField("What would you like to know?",text:$question,axis:.vertical).textFieldStyle(.roundedBorder)
@@ -177,9 +177,10 @@ struct HomeView<Results:View>:View{
                     HStack{Button("Turn on"){store.setSync(true)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy);Button("Not now",action:store.declineSync)}
                 }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
             }
-            HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(.footnote);Spacer();NavigationLink("Matches"){results()};NavigationLink("Browse"){BrowseView()}}
+            HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(.footnote);Spacer();NavigationLink("Matches"){results("")};NavigationLink("Browse"){BrowseView()}}
         } else {
             if store.syncing && store.variantCount==0{Text("Restoring your data from your other device…").font(.headline)}
+            if !store.syncing { VaultHero() }
             // Untested users should see this path before the import and consent step.
             if store.variantCount==0{
                 VStack(alignment:.leading,spacing:8){
@@ -188,8 +189,6 @@ struct HomeView<Results:View>:View{
                     Link("Join a DNA testing batch",destination:URL(string:"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")!).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
             }
-            // A first-run Home with no data gets the brand hero instead of bare text.
-            if store.variantCount==0 && !store.syncing{VaultHero()}
             Text("Understand what your DNA says about you").font(VaultStyle.heading(28))
             if store.variantCount==0{Text("Explorer compares your raw DNA file with published genetic research on this device. Then you can ask questions about your results and read reports.")}
             Step(number:1,title:"Add your DNA file",done:store.variantCount>0,enabled:true){
@@ -221,7 +220,7 @@ struct HomeView<Results:View>:View{
         }
         }
         Text("Associations are not diagnoses or individual health predictions. Odds ratios are relative, not absolute risk; beta values describe trait changes.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote)).foregroundStyle(.secondary)
-    }.padding()}.vaultScreen().vaultTitle("Explorer")}
+    }.padding()}.vaultScreen().vaultTitle("Monadic DNA").navigationDestination(item:$topic) { name in results(name) }}
 }
 
 /// A finished report presented as a document, with native share and the system print/PDF flow.
@@ -731,18 +730,29 @@ struct ResultsView:View{
     @EnvironmentObject var store:ExplorerStore
     var export:(String,String)->Void
     var importResults:()->Void
+    var initialTopic = ""
+    @State private var topicCleared = false
+    private var topic:String { topicCleared ? "" : initialTopic }
     @State private var filter=""
     @State private var direction="All"
     @State private var sort="Catalog order"
     // Pages come from the Rust session, which filters and sorts; only loaded pages are held here.
     @State private var rows:[Record]=[]
-    @State private var total=0
-    @State private var loading=false
+    @State private var total = -1
     private var sortKey:String{["Catalog order":"catalog","Effect size":"effect","P-value":"pvalue"][sort] ?? "catalog"}
+    private var query:String { "\(topic)|\(filter)|\(direction)|\(sort)|\(store.resultsVersion)" }
+    private var groupedRows:[(Record,Int)] {
+        var counts = Dictionary(grouping:rows,by:{$0.text("traitName")}).mapValues { $0.count }
+        return rows.compactMap { record in
+            counts.removeValue(forKey:record.text("traitName")).map { (record,$0) }
+        }
+    }
     private func load(reset:Bool) async {
-        guard !loading else{return};loading=true;defer{loading=false}
-        guard let page=try? await store.resultsPage(filter:filter,direction:direction.lowercased(),sort:sortKey,offset:reset ? 0 : rows.count) else{return}
-        rows=reset ? page.rows : rows+page.rows;total=page.total
+        if reset { rows=[];total = -1 }
+        guard let page=try? await store.resultsPage(filter:filter,direction:direction.lowercased(),sort:sortKey,offset:rows.count,topic:topic),
+              !Task.isCancelled else{return}
+        rows.append(contentsOf:page.rows)
+        total=page.total
     }
     var body:some View{List{
         Section{
@@ -755,21 +765,26 @@ struct ResultsView:View{
             if store.resultCount==0 {
                 Text(!store.dataUnlocked ? "Unlock your saved data to see saved matches." : store.variantCount==0 ? "Add your DNA file on Home first. Then Run all studies compares it with the research catalog on this device." : "Choose Run all studies to compare your DNA with the research catalog bundled with this app. Matching runs on this device and takes under a minute.").foregroundStyle(.secondary)
             } else {
+                if !topic.isEmpty {
+                    Button { topicCleared=true } label: { Label("\(topic)  ·  Show all topics",systemImage:"xmark.circle") }
+                }
                 TextField("Filter saved traits",text:$filter)
                 Picker("Direction",selection:$direction){ForEach(["All","Increased","Decreased"],id:\.self){Text($0)}}.pickerStyle(.segmented)
                 Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
-                if total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
+                if total == 0 {Text("No saved matches fit these filters.").font(.footnote)}
+                else if total > 0 && total != store.resultCount{Text("Showing \(total.formatted()) of \(store.resultCount.formatted())").font(.footnote)}
             }
         }
         // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
-        ForEach(Array(Dictionary(grouping:rows,by:{$0.text("traitName")}).map{($0.value.first!,$0.value.count)}),id:\.0.id){record,variants in
+        ForEach(groupedRows,id:\.0.id){record,variants in
             Button{store.loadStudy(record.id)}label:{ResultView(record:record)}.buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                // Load the next page as the list nears its end.
-                .onAppear{if record.id==rows.dropLast(10).last?.id ?? rows.last?.id, rows.count<total{Task{await load(reset:false)}}}
             if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
         }
+        if rows.count < total {
+            ProgressView().task(id:rows.count){await load(reset:false)}
+        }
     }.vaultScreen().navigationTitle("Your results")
-    .task(id:"\(filter)|\(direction)|\(sort)|\(store.resultsVersion)"){await load(reset:true)}}
+    .task(id:query){await load(reset:true)}}
 }
 
 struct ProviderConsent:View{

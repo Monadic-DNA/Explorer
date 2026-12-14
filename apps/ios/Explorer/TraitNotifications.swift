@@ -43,7 +43,17 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         else { await clear() }
     }
 
+    func ordinal(_ date:Date) -> Int {
+        Calendar.current.ordinality(of:.day,in:.era,for:date) ?? 0
+    }
+
+    func scheduledStudy(_ day:Int) -> Int? {
+        guard enabled, let queue=loadQueue(), !queue.isEmpty else { return nil }
+        return queue[day % queue.count]["studyId"] as? Int
+    }
+
     func replaceQueue(_ candidates: [[String: Any]]) async {
+        guard enabled else { return }
         defaults.set(try? JSONSerialization.data(withJSONObject: candidates), forKey: queueKey)
         await schedule()
     }
@@ -60,7 +70,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         let calendar = Calendar.current
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()),
               let firstDay = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) else { return }
-        let firstOrdinal = calendar.ordinality(of: .day, in: .era, for: firstDay) ?? 0
+        let firstOrdinal = ordinal(firstDay)
         var identifiers: [String] = []
         for index in 0..<30 {
             guard let delivery = calendar.date(byAdding: .day, value: index, to: firstDay) else { continue }

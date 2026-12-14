@@ -176,7 +176,7 @@ fn rows(conn: &Connection, query: &str, args: impl rusqlite::Params) -> Result<V
 fn all_rows(conn: &Connection) -> Result<Vec<Value>, String> { rows(conn, "SELECT row FROM results ORDER BY study_id", []) }
 
 /// A small rotating notification queue. Hosts persist only these IDs and trait names outside the vault.
-fn notification_candidates(conn: &Connection) -> Result<Value, String> {
+fn notification_candidates(conn: &Connection, input: &Value) -> Result<Value, String> {
     let mut statement = conn.prepare(
         "SELECT study_id, trait FROM (
             SELECT study_id, trait, ROW_NUMBER() OVER (
@@ -190,7 +190,24 @@ fn notification_candidates(conn: &Connection) -> Result<Value, String> {
         "studyId": r.get::<_, i64>(0)?,
         "traitName": r.get::<_, String>(1)?
     }))).map_err(sql)?;
-    Ok(Value::Array(rows.collect::<Result<_, _>>().map_err(sql)?))
+    let mut queue = rows.collect::<Result<Vec<_>, _>>().map_err(sql)?;
+    // Refreshing on unlock must preserve the match already scheduled for today.
+    if let (Some(id), Some(day)) = (input["todayId"].as_i64(), input["day"].as_u64()) {
+        if !queue.is_empty() {
+            let index = day as usize % queue.len();
+            let current = conn.query_row(
+                "SELECT trait FROM results WHERE study_id=?1 AND trim(trait)<>'' AND lower(trait) NOT LIKE '%level%'",
+                [id], |r| r.get::<_, String>(0),
+            ).optional().map_err(sql)?;
+            if let Some(name) = current {
+                if let Some(old) = queue.iter().position(|item| text(item, "traitName").eq_ignore_ascii_case(&name)) {
+                    queue.swap(index, old);
+                }
+                queue[index] = json!({"studyId":id, "traitName":name});
+            }
+        }
+    }
+    Ok(Value::Array(queue))
 }
 
 /// Matches individual studies, looking up only the genotypes they reference.
@@ -222,13 +239,51 @@ fn analyze(store: &mut Store, input: &Value) -> Result<Value, String> {
     Ok(json!(matches))
 }
 
+fn daily_discovery(conn: &Connection, input: &Value) -> Result<Value, String> {
+    let id = input["todayId"].as_i64().unwrap_or(-1);
+    let day = input["day"].as_i64().unwrap_or(0);
+    let mut discovery = rows(conn, "SELECT row FROM results WHERE study_id=?1", [id])?.pop();
+    if discovery.is_none() {
+        // With notifications off, rotate locally without saving a queue outside the vault.
+        let eligible = "trim(trait)<>'' AND lower(trait) NOT LIKE '%level%'";
+        let count: i64 = conn.query_row(&format!("SELECT count(*) FROM results WHERE {eligible}"), [], |r| r.get(0)).map_err(sql)?;
+        if count == 0 { return Ok(Value::Null); }
+        discovery = rows(conn, &format!("SELECT row FROM results WHERE {eligible} ORDER BY study_id LIMIT 1 OFFSET ?1"), [day.rem_euclid(count)])?.pop();
+    }
+    let row = discovery.unwrap_or(Value::Null);
+    let name = text(&row, "traitName");
+    let timing = ["chronotype","morningness","eveningness","sleep timing","morning person"].iter().any(|k| name.to_lowercase().contains(k));
+    let (title,blurb) = if timing {
+        ("Are you a night owl?", "Explore the link between your DNA and sleep timing.")
+    } else {
+        (name, "See how your DNA matches this study.")
+    };
+    Ok(json!({"studyId":row["studyId"], "title":title, "blurb":blurb}))
+}
+
+fn topic_terms(topic: &str) -> &'static [&'static str] {
+    match topic {
+        "Nutrition" => &["nutrition","food","diet","coffee","caffeine","vitamin","lactose","eating","intake","taste","appetite"],
+        "Sleep" => &["sleep","insomnia","chronotype","morningness","eveningness","morning person","snoring","circadian","nap duration"],
+        "Mind" => &["cognit","memory","intelligence","reaction time","depression","anxiety","neuroticism","brain","adhd","attention"],
+        "Appearance" => &["hair","skin","eye color","eye colour","freckle","baldness","pigment","facial","tanning"],
+        _ => &[],
+    }
+}
+
 fn page(store: &Store, input: &Value) -> Result<Value, String> {
     let filter = text(input, "filter").to_lowercase();
     let direction = text(input, "direction").to_lowercase();
     let order = match text(input, "sort") { "effect" => "effect_rank DESC, study_id", "pvalue" => "COALESCE(p_mlog,0) DESC, study_id", _ => "study_id" };
     let limit = input["limit"].as_i64().unwrap_or(100).clamp(1, 500);
     let offset = input["offset"].as_i64().unwrap_or(0).max(0);
-    let condition = "(?1='' OR instr(lower(trait),?1)>0) AND (?2='' OR ?2='all' OR risk_level=?2)";
+    let mut condition = String::from("(?1='' OR instr(lower(trait),?1)>0) AND (?2='' OR ?2='all' OR risk_level=?2)");
+    let terms = topic_terms(text(input, "topic"));
+    if !terms.is_empty() {
+        // Interpolate only static keyword literals from topic_terms.
+        let clauses = terms.iter().map(|term| format!("instr(lower(trait),'{term}')>0")).collect::<Vec<_>>();
+        condition.push_str(&format!(" AND ({})", clauses.join(" OR ")));
+    }
     let total: i64 = store.conn.query_row(&format!("SELECT count(*) FROM results WHERE {condition}"), params![filter, direction], |r| r.get(0)).map_err(sql)?;
     let page = rows(&store.conn, &format!("SELECT row FROM results WHERE {condition} ORDER BY {order} LIMIT ?3 OFFSET ?4"), params![filter, direction, limit, offset])?;
     Ok(json!({"total":total,"count":result_count(&store.conn)?,"rows":page}))
@@ -351,7 +406,8 @@ pub fn dispatch(op: &str, input: &Value) -> Result<Value, String> {
         "store_analyze" => analyze(store, input),
         "store_results_page" => page(store, input),
         "store_result" => rows(&store.conn, "SELECT row FROM results WHERE study_id=?1", [input["studyId"].as_i64().unwrap_or(-1)]).map(|mut r| r.pop().unwrap_or(Value::Null)),
-        "store_notification_candidates" => notification_candidates(&store.conn),
+        "store_notification_candidates" => notification_candidates(&store.conn, input),
+        "store_daily_discovery" => daily_discovery(&store.conn, input),
         "store_result_count" => result_count(&store.conn).map(|n| json!(n)),
         // The Home dashboard: category counts plus the highlight insight over every saved result.
         "store_preview" => {

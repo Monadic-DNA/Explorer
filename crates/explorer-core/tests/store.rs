@@ -282,3 +282,27 @@ fn research_angles_use_results_from_similar_studies_in_order() {
     store_close(store);
 }
 
+
+#[test]
+fn daily_discovery_tracks_the_notification_and_filters_saved_topics() {
+    let dir = temp("home");
+    let store = open(&dir, 3);
+    let input = json!({"store":store, "day":7, "todayId":1});
+    assert!(call("store_daily_discovery", input.clone()).unwrap().is_null());
+    ok(store_import_genotype(store, DNA.as_bytes().to_vec(), "genome.txt".into()));
+    let data = catalog("home").replace("Heart rate","Chronotype").replace("Heart failure","Sleep duration");
+    let path = dir.join("home.zst");
+    std::fs::write(&path, ruzstd::encoding::compress_to_vec(data.as_bytes(), ruzstd::encoding::CompressionLevel::Fastest)).unwrap();
+    run_all(store, path.to_str().unwrap());
+    let queue = call("store_notification_candidates",input.clone()).unwrap();
+    assert_eq!(queue[1]["studyId"],1);
+    let daily = call("store_daily_discovery",input).unwrap();
+    assert_eq!(daily["title"],"Are you a night owl?");
+    assert_eq!(daily["studyId"],1);
+    assert_eq!(call("store_daily_discovery",json!({"store":store,"day":1})).unwrap()["studyId"],3);
+    let page = call("store_results_page",json!({"store":store,"topic":"Sleep","limit":1,"offset":1})).unwrap();
+    assert_eq!(page["total"],2);
+    assert_eq!(ids(&page),vec![3]);
+    assert_eq!(call("store_results_page",json!({"store":store,"topic":"Mind"})).unwrap()["total"],0);
+    store_close(store);
+}

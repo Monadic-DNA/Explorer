@@ -33,7 +33,15 @@ class TraitNotifications(private val context: Context) {
         else clear()
     }
 
+    fun scheduledStudy(day: Long): Int? {
+        if (!enabled) return null
+        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrNull() ?: return null
+        if (queue.length() == 0) return null
+        return queue.optJSONObject(floorMod(day, queue.length().toLong()).toInt())?.optInt("studyId")
+    }
+
     fun replaceQueue(candidates: JSONArray) {
+        if (!enabled) return
         prefs.edit().putString(QUEUE, candidates.toString()).apply()
         schedule()
     }

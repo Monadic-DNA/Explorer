@@ -421,7 +421,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     suspend fun refreshTraitNotifications() {
         if(storeHandle==null){traitNotifications.schedule();return}
-        val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",storeInput()) }
+        if(!traitNotifications.enabled) return
+        val day=java.time.LocalDate.now().toEpochDay()
+        val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",
+            storeInput("day" to day,"todayId" to traitNotifications.scheduledStudy(day))) }
         traitNotifications.replaceQueue(candidates)
     }
     fun changeNotificationsEnabled(on: Boolean) {
@@ -515,10 +518,16 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         chatDraft="I've just read the AI interpretation of my result for \"$trait\" (study: \"$title\"). $genotypeContext I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n$commentary\n\nFollow-up question: "
     }
 
-    suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100): JSONObject=withContext(Dispatchers.Default){
+    suspend fun dailyDiscovery(day: Long): JSONObject? = withContext(Dispatchers.Default) {
+        if(storeHandle==null) null else runCatching {
+            Core.call("store_daily_discovery",storeInput("day" to day,"todayId" to traitNotifications.scheduledStudy(day))) as? JSONObject
+        }.getOrNull()
+    }
+
+    suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100, topic:String=""): JSONObject=withContext(Dispatchers.Default){
         // Screens can ask while locked; there is nothing to show until the store is open.
         if(storeHandle==null) json("total" to 0,"count" to 0,"rows" to JSONArray())
-        else Core.obj("store_results_page",storeInput("filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit))
+        else Core.obj("store_results_page",storeInput("topic" to topic,"filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit))
     }
     fun resultFor(studyId: Int): JSONObject?=storeHandle?.let{Core.call("store_result",storeInput("studyId" to studyId)) as JSONObject?}
     fun analyze(study: JSONObject) = run("Analyzing on device") {
@@ -585,7 +594,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     suspend fun importResultsData(content: String, name: String) {
         unlockData()
         withContext(Dispatchers.Default){Core.call("store_import_results",storeInput("content" to content,"fileName" to name,"now" to Instant.now().toString()))}
-        refreshResults();queueSync()
+        refreshResults();refreshDashboard();queueSync()
     }
     /** Deletes this device's data. The cloud copy stays, so this device or another can restore it. */
     fun deleteVault()=run("Deleting saved data"){

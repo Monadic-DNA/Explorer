@@ -127,27 +127,31 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
     var pendingPdf by remember{mutableStateOf<java.io.File?>(null)}
     val exportPdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->model.pickingFile=false;val pending=pendingPdf;pendingPdf=null;if(uri!=null&&pending!=null)model.run("Saving PDF"){kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){context.contentResolver.openOutputStream(uri)!!.use{out->pending.inputStream().use{it.copyTo(out)}}};model.notice="PDF saved."}}
     fun savePdf(title: String, html: String){model.pickingFile=true;renderPdf(context,title,html){file->if(file!=null){pendingPdf=file;exportPdf.launch(title.replace(Regex("[^A-Za-z0-9]+"),"-").trim('-')+".pdf")}else{model.pickingFile=false;model.error="Unable to create the PDF."}}}
-    fun selectTab(name: String){tab=name;model.error=null;model.notice=null;model.dismissAccessNeeded()}
+    var homeTopic by remember { mutableStateOf<String?>(null) }
+    fun selectTab(name: String){homeTopic=null;tab=name;model.error=null;model.notice=null;model.dismissAccessNeeded()}
     val tabs=listOf("Home","Chat","Reports","You","More")
     // Screens opened from More return there; other tabs return Home before Back leaves the app.
-    BackHandler(enabled=tab!="Home"){selectTab(if(tab in tabs)"Home" else "More")}
+    val parent = if(tab in tabs || homeTopic!=null) "Home" else "More"
+    BackHandler(enabled=tab!="Home"){selectTab(parent)}
+    val discoveryHome = tab=="Home" && model.dataUnlocked && model.resultCount>0 && (model.personalized || model.personalizeSkipped)
     Scaffold(
         // The brand star rides in the top chrome so it stays visible past onboarding.
         // Chat is a reading surface: the title bar yields its height to the conversation there.
+        containerColor=if(tab=="Home") Color(0xFFFFFAF3) else MaterialTheme.colorScheme.background,
         topBar={if(tab!="Chat")TopAppBar(
+            actions={if(discoveryHome) IconButton(onClick=model::lockData,enabled=!model.busy){Icon(Icons.Default.Lock,"Lock data")}},
             // Nested More screens get a visible route back to their parent.
-            navigationIcon={if(tab in listOf("Results","Browse","Vault","Settings","Account"))IconButton(onClick={selectTab("More")}){Icon(Icons.AutoMirrored.Filled.ArrowBack,contentDescription="Back to More")}},
-            title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(20.dp));Text(mapOf("Results" to "Your matches","Browse" to "Browse research","Vault" to "Vault and backups","Settings" to "AI settings","Account" to "Account and premium")[tab]?:tab,style=MaterialTheme.typography.titleLarge)}})},
+            navigationIcon={if(tab in listOf("Results","Browse","Vault","Settings","Account"))IconButton(onClick={selectTab(parent)}){Icon(Icons.AutoMirrored.Filled.ArrowBack,contentDescription="Back to $parent")}},
+            title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.vault_star),contentDescription=null,modifier=Modifier.size(20.dp));Text(mapOf("Home" to "Monadic DNA","Results" to "Your matches","Browse" to "Browse research","Vault" to "Vault and backups","Settings" to "AI settings","Account" to "Account and premium")[tab]?:tab,style=MaterialTheme.typography.titleLarge)}})},
         bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.background) { tabs.forEachIndexed{index,name->NavigationBarItem(selected=tab==name||(name=="More"&&tab !in tabs),onClick={selectTab(name)},label={Text(name)},icon={Icon(when(index){0->Icons.Default.Home;1->Icons.AutoMirrored.Filled.Chat;2->Icons.Default.Description;3->Icons.Default.Person;else->Icons.Default.MoreHoriz},contentDescription=name)})} }}
     ){padding->
         Column(Modifier.padding(padding).fillMaxSize()){
             // All scrolling content gets clearance past the bottom nav and the top bars.
             // A first-time user has no vault yet, so there is nothing to lock or unlock.
             // Lock/unlock lives on Home and You; other tabs keep their whole top area for content.
-            if((model.dataUnlocked||model.dataVault.exists)&&tab=="Home")Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+            if(model.dataUnlocked&&tab=="Home"&&!discoveryHome)Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                 Text(model.storageMessage,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                if(model.dataUnlocked) TextButton(onClick=model::lockData,enabled=!model.busy){Icon(Icons.Default.Lock,contentDescription=null,modifier=Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text("Lock data")}
-                else TextButton(onClick=model::unlockSavedData,enabled=!model.busy){Icon(Icons.Default.Lock,contentDescription=null,modifier=Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text("Unlock data")}
+                TextButton(onClick=model::lockData,enabled=!model.busy){Icon(Icons.Default.Lock,contentDescription=null,modifier=Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text("Lock data")}
             }
             if(model.busy&&tab!="Home"&&tab!="Chat"){
                 // Determinate work shows a bar; open-ended work (reports, chat) gets the Vault star loader. Home renders its own processing panel, so it skips this bar.
@@ -156,10 +160,10 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
             }
             Messages(model,showChatRetry=tab=="Chat")
             if(model.locking){Text("Your data is protected",Modifier.padding(24.dp))} else when(tab){
-                "Home"->HomeScreen(model,::selectTab){model.pickingFile=true;importDNA.launch(arrayOf("text/*","application/gzip","application/octet-stream"))}
+                "Home"->HomeScreen(model,::selectTab,{topic->selectTab("Results");homeTopic=topic}){model.pickingFile=true;importDNA.launch(arrayOf("text/*","application/gzip","application/octet-stream"))}
                 "You"->YouScreen(model,{selectTab("Home");if(model.personalized)model.notice="Saved. Chat and reports will use what you told us about yourself."}){selectTab("Vault")}
                 "Browse"->BrowseScreen(model)
-                "Results"->ResultsScreen(model,{selectTab("Vault")},{name,content->exportText(name,content)},{model.pickingFile=true;importResults.launch(arrayOf("text/*","application/json","application/octet-stream"))})
+                "Results"->ResultsScreen(model,homeTopic.orEmpty(),{selectTab("Vault")},{name,content->exportText(name,content)},{model.pickingFile=true;importResults.launch(arrayOf("text/*","application/json","application/octet-stream"))})
                 "Chat"->ChatScreen(model,{selectTab("Settings")},{selectTab("You")},{selectTab("Account")}){title,html->savePdf(title,html)}
                 "Reports"->ReportScreen(model,{selectTab("Chat")},{selectTab("Account")}){exportText("monadic-report.md",model.report)}
                 "Vault"->VaultScreen(model){model.pickingFile=true;importDNA.launch(arrayOf("text/*","application/gzip","application/octet-stream"))}
@@ -402,15 +406,20 @@ private fun reportedEffectLabel(record:JSONObject):String{
     }
 }
 
-@Composable private fun ResultsScreen(model: ExplorerModel,openVault: ()->Unit,export: (String,String)->Unit,importResults: ()->Unit){
+@Composable private fun ResultsScreen(model: ExplorerModel,initialTopic:String,openVault: ()->Unit,export: (String,String)->Unit,importResults: ()->Unit){
+    var topic by remember(initialTopic){mutableStateOf(initialTopic)}
     var filter by remember{mutableStateOf("")};var direction by remember{mutableStateOf("All")};var sort by remember{mutableStateOf("Catalog order")}
     // Pages come from the Rust session, which filters and sorts; only visible pages are held here.
-    var rows by remember{mutableStateOf(emptyList<JSONObject>())};var total by remember{mutableIntStateOf(0)};var loading by remember{mutableStateOf(false)}
+    val query = listOf(topic,filter,direction,sort,model.resultsVersion)
+    var rows by remember(query){mutableStateOf(emptyList<JSONObject>())}
+    var total by remember(query){mutableIntStateOf(-1)}
     val sortKey=mapOf("Catalog order" to "catalog","Effect size" to "effect","P-value" to "pvalue")[sort]!!
-    LaunchedEffect(filter,direction,sort,model.resultsVersion){
-        val page=model.resultsPage(filter,direction.lowercase(),sortKey,0)
-        rows=page.getJSONArray("rows").objects();total=page.getInt("total")
+    suspend fun nextPage() {
+        val page=model.resultsPage(filter,direction.lowercase(),sortKey,rows.size,topic=topic)
+        rows=rows+page.getJSONArray("rows").objects()
+        total=page.getInt("total")
     }
+    LaunchedEffect(query){nextPage()}
     val hasDNA=model.metadata.optInt("count")>0
     Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
         Column(Modifier.widthIn(max=680.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -422,6 +431,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
             Text(when{!model.dataUnlocked->"Unlock your saved data to see saved matches.";!hasDNA->"Import a raw DNA file first. Then Run all studies compares it with the research catalog on this device.";else->"Choose Run all studies to compare your DNA with the research catalog bundled with this app. Matching runs on this device and takes under a minute."})
             if(!hasDNA)OutlinedButton(onClick=openVault){Text("Go to Vault")}
         } else {
+            if(topic.isNotEmpty()) TextButton(onClick={topic=""}){Text("$topic   ×   Show all topics")}
             OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("Filter saved traits")},modifier=Modifier.fillMaxWidth())
             // A trailing fade tells the user the chip row scrolls.
             Box{
@@ -432,20 +442,19 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 }
                 Box(Modifier.align(Alignment.CenterEnd).width(28.dp).height(40.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,MaterialTheme.colorScheme.background))))
             }
-            if(total!=model.resultCount)Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
+            if(total==0) Text("No saved matches fit these filters.",style=MaterialTheme.typography.bodyMedium)
+            else if(total>0 && total!=model.resultCount) Text("Showing ${total.grouped()} of ${model.resultCount.grouped()}",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=16.dp)){
                 // One card per trait within the page: repeated variant rows for the same trait read as duplicates otherwise.
                 val grouped=rows.groupBy{it.optString("traitName")}.map{(_,matches)->matches.first() to matches.size}
-                itemsIndexed(grouped,key={_,pair->pair.first.optInt("studyId")}){index,entry->
+                items(grouped,key={pair->pair.first.optInt("studyId")}){entry->
                     val (result,variants)=entry
                     ResultCard(result){model.loadStudy(result.optInt("studyId"))}
                     if(variants>1)Text("+ ${variants-1} more ${if(variants==2)"variant" else "variants"} for this trait",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    // Load the next page as the list nears its end.
-                    if(index>=rows.size-10&&rows.size<total&&!loading)LaunchedEffect(rows.size){
-                        loading=true
-                        val page=model.resultsPage(filter,direction.lowercase(),sortKey,rows.size)
-                        rows=rows+page.getJSONArray("rows").objects();loading=false
-                    }
+                }
+                if(rows.size<total) item {
+                    LaunchedEffect(query,rows.size){nextPage()}
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         }
@@ -908,7 +917,7 @@ private val REPORTS=listOf(
 private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evidence?","What do my results say about heart health?","Is there anything I could discuss with my doctor?")
 
 // Steps on Home: import DNA (Run all follows automatically), personalize, then Chat and Reports.
-@Composable private fun HomeScreen(model: ExplorerModel, go: (String)->Unit, importDNA: ()->Unit){
+@Composable private fun HomeScreen(model: ExplorerModel, go: (String)->Unit, matches:(String)->Unit, importDNA: ()->Unit){
     val variants=model.metadata.optInt("count")
     val ready=(model.resultCount>0)&&(model.personalized||model.personalizeSkipped)
     ScreenColumn{
@@ -923,23 +932,12 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             }
         } else {
         if(!model.dataUnlocked&&!model.dataVault.exists&&model.restorable){
-            VaultHero()
-            Text("Your data is ready to restore",style=MaterialTheme.typography.headlineMedium)
-            Text("An encrypted copy of your DNA, results and personalization from your other device is available. Confirm it's you to restore it on this device.",style=MaterialTheme.typography.bodyMedium)
-            Button(onClick=model::unlockSavedData,enabled=!model.busy){Text("Restore my data")}
+            VaultHero("ENCRYPTED BACKUP","Welcome back","Restore your saved data from your other device.","Restore my data",model::unlockSavedData)
         } else if(!model.dataUnlocked&&model.dataVault.exists){
-            VaultHero()
-            Text("Welcome back. Unlock your saved data to continue.",style=MaterialTheme.typography.titleMedium)
-            Button(onClick=model::unlockSavedData,enabled=!model.busy){Text("Unlock saved data")}
+            DiscoveryHome(model,matches){go("Chat")}
         } else if(ready){
-            // The ready Home opens on a dark brand panel with the user's own counts, so the first screen feels like their product, not a form.
-            Column(Modifier.fillMaxWidth().background(VaultColors.darkMain,androidx.compose.foundation.shape.RoundedCornerShape(28.dp)).padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                androidx.compose.foundation.Image(painterResource(R.drawable.vault_brand_mark),contentDescription=null,modifier=Modifier.size(36.dp))
-                Text("Your DNA. Your discoveries.",color=androidx.compose.ui.graphics.Color.White,fontFamily=Garamond,fontSize=28.sp)
-                Text("${variants.grouped()} variants (SNP calls) • ${model.resultCount.grouped()} studies matching your DNA, analyzed on this device",color=androidx.compose.ui.graphics.Color.White.copy(alpha=0.75f),style=MaterialTheme.typography.bodySmall)
-            }
-            // The step rail becomes a compact status line once setup is done; actions lead.
-            Text("DNA file added • ${if(model.personalized)"Personalization saved" else "Personalization skipped"}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            DiscoveryHome(model,matches){go("Chat")}
+            Text("${variants.grouped()} variants • ${model.resultCount.grouped()} matches • ${model.storageMessage}",style=MaterialTheme.typography.bodySmall)
             Button(onClick={go("Reports")},enabled=!model.busy){Text("Get my free Health report")}
             // Results at a glance, as on the web's /explore dashboard.
             model.dashboard?.let{p->
@@ -982,6 +980,7 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
             }
         } else {
             if(model.syncing&&variants==0)Text("Restoring your data from your other device…",style=MaterialTheme.typography.titleMedium)
+            if(!model.syncing) VaultHero()
             // Untested users should see this path before the import and consent step.
             if(variants==0){
                 val context=LocalContext.current
@@ -991,8 +990,6 @@ private val CHAT_SUGGESTIONS=listOf("Which of my results have the strongest evid
                     Button(onClick={openBrowser(context,"https://docs.google.com/forms/d/e/1FAIpQLSdHFDpsyU0t6PlaXEkbHX-pwF_y7icuPJeOHyGHMDpe11XigQ/viewform?usp=dialog")}){Text("Join a DNA testing batch")}
                 }}
             }
-            // A first-run Home with no data gets the brand hero instead of bare text.
-            if(variants==0&&!model.syncing)VaultHero()
             Text("Understand what your DNA says about you",style=MaterialTheme.typography.headlineMedium)
             if(variants==0)Text("Explorer compares your raw DNA file with published genetic research on this device. Then you can ask questions about your results and read reports.",style=MaterialTheme.typography.bodyMedium)
             Step(1,"Add your DNA file",done=variants>0,enabled=true){

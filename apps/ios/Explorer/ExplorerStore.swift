@@ -391,8 +391,20 @@ import UIKit
         self.notice="Imported \(self.variantCount.formatted()) variants\(format) and found \(matches.formatted()) research matches."
     }}
     func refreshResults() throws{resultCount=try Core.call("store_result_count",try storeInput()) as? Int ?? 0;resultsVersion+=1}
+    private func discoveryInput(day:Int) throws -> [String:Any] {
+        try storeInput(["day":day,"todayId":traitNotifications.scheduledStudy(day) ?? -1])
+    }
+
+    func dailyDiscovery(day:Int) async throws -> Record? {
+        guard storeHandle != nil, resultCount>0 else { return nil }
+        let input=try discoveryInput(day:day)
+        let value=try await Task.detached { try Core.call("store_daily_discovery",input) as? [String:Any] }.value
+        return value.map(Record.init)
+    }
+
     func refreshTraitNotifications() async throws {
-        let input=try storeInput()
+        guard traitNotifications.enabled else { return }
+        let input=try discoveryInput(day:traitNotifications.ordinal(Date()))
         let candidates=try await Task.detached{try Core.call("store_notification_candidates",input) as? [[String:Any]] ?? []}.value
         await traitNotifications.replaceQueue(candidates)
     }
@@ -478,10 +490,10 @@ import UIKit
         chatDraft="I've just read the AI interpretation of my result for \"\(trait)\" (study: \"\(title)\"). \(genotypeContext) I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n\(commentary)\n\nFollow-up question: "
     }
 
-    func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100) async throws -> (rows:[Record],total:Int) {
+    func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100,topic:String="") async throws -> (rows:[Record],total:Int) {
         // Screens can ask while locked; there is nothing to show until the store is open.
         guard storeHandle != nil else{return ([],0)}
-        let input=try storeInput(["filter":filter,"direction":direction,"sort":sort,"offset":offset,"limit":limit])
+        let input=try storeInput(["topic":topic,"filter":filter,"direction":direction,"sort":sort,"offset":offset,"limit":limit])
         let page=try await Task.detached{try Core.object("store_results_page",input)}.value
         return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0)
     }
