@@ -16,7 +16,7 @@ func scaledImageData(_ image:UIImage)->Data?{
     @UIApplicationDelegateAdaptor(ExplorerAppDelegate.self) private var appDelegate
     @StateObject private var store=ExplorerStore()
     @Environment(\.scenePhase) private var scenePhase
-    init() { VaultStyle.configure() }
+    init() { VaultStyle.configure(); StoryBook.removeAbandonedExports() }
     var body: some Scene { WindowGroup { ExplorerView().font(VaultStyle.body()).tint(VaultStyle.purpleInk).preferredColorScheme(.light).environmentObject(store)
         // Brand plum for actions; ink stays on titles and the hero panels.
         .overlay { if scenePhase != .active || store.locking { ZStack { VaultStyle.canvas.ignoresSafeArea(); Label("Your data is protected",systemImage:"lock.shield").font(.headline) } } }
@@ -56,7 +56,7 @@ struct ExplorerView: View {
     @State private var selectedTab=0
     @State private var homeTopic:String?
     private func openDigest() {
-        store.story=nil
+        store.closeStory()
         UserDefaults.standard.removeObject(forKey:ExplorerAppDelegate.pendingDigestKey)
         store.selectedStudy=nil
         store.reportSheetOpen=false
@@ -112,9 +112,9 @@ struct ExplorerView: View {
                 }.vaultScreen().vaultTitle("More")}.tabItem{Label("More",systemImage:"ellipsis")}.tag(4)
             }
         }
-        .fullScreenCover(isPresented:Binding(get:{store.story != nil && !store.locking},set:{if !$0 {store.story=nil}})) {
+        .fullScreenCover(isPresented:Binding(get:{store.story != nil && !store.locking},set:{if !$0 {store.closeStory()}})) {
             if let book=store.story {
-                StoryReader(book:book,intro:store.storyIntro,account:{store.story=nil;selectedTab=4;showAccount=true},go:{store.story=nil;selectedTab=$0})
+                StoryReader(book:book,intro:store.storyIntro,account:{store.closeStory();selectedTab=4;showAccount=true},go:{store.closeStory();selectedTab=$0})
                     .environmentObject(store)
             }
         }
@@ -647,18 +647,18 @@ struct StudyView:View{
     let record:Record
     var go:(Int)->Void={_ in}
     @State private var researchOpen=false
+    @State private var match:Record?
+    @State private var saved=false
     private var hasDNA:Bool{store.dataUnlocked && store.variantCount>0}
     private var hasCommentary:Bool{store.commentaryStudyId==record.id && !store.commentary.isEmpty}
     private var effectLabel:String{reportedEffectLabel(record)}
     var body:some View{List{
         Section{IllustratedLabel(title:record.text("disease_trait"),art:"browse")}.listRowBackground(Color.clear)
-        let match = store.resultFor(record.id)
         if let result=match{
             Section {
                 ResultView(record:result,showTrait:false)
                 TraitNote(id:record.id)
                 DiscoveryShare(result:result,uncertain:uncertainEffectType(result))
-                let saved = store.isFavorite(record.id)
                 Button { store.setFavorite(record.id,save:!saved) } label: {
                     Label(saved ? "Remove from Favorites" : "Add to Favorites",systemImage:saved ? "heart.fill" : "heart")
                 }.tint(Color(red:0.60,green:0.22,blue:0.33))
@@ -697,7 +697,13 @@ struct StudyView:View{
             VStack(alignment:.leading,spacing:4){Text("Research details");Text("Publication, variants, and study statistics").font(.caption).foregroundStyle(.secondary)}
         }}
         if let pmid=Int(record.text("pubmedid")),let url=URL(string:"https://pubmed.ncbi.nlm.nih.gov/\(pmid)/"){Section{Link("Read original publication",destination:url)}}
-    }.vaultScreen().navigationTitle("Study")}
+    }.vaultScreen().navigationTitle("Study")
+        .task(id:[record.id,store.resultsVersion,store.favoritesVersion]) {
+            let details=await store.studyDetails(record.id)
+            guard !Task.isCancelled else {return}
+            (match,saved)=details
+        }
+    }
 }
 
 struct ResultView:View {
@@ -720,9 +726,9 @@ struct ResultView:View {
         }
     }
 
+    @State private var info:[String:Any]=[:]
     var body: some View {
         let uncertain = uncertainEffectType(record)
-        let info = (try? Core.object("trait_card", ["result":record.raw, "uncertain":uncertain] as [String:Any])) ?? [:]
         let style = theme(info["category"] as? String ?? "other")
         let score = record.number("riskScore")
         let beta = record.text("effectType").lowercased() == "beta"
@@ -752,6 +758,11 @@ struct ResultView:View {
                     }.font(.subheadline).padding(.top,8)
                 }.font(.subheadline.weight(.semibold)).tint(style.tint)
             }
+        }
+        .task(id:record.id) {
+            let input:[String:Any]=["result":record.raw,"uncertain":uncertain]
+            let card=await Task.detached { try? Core.object("trait_card",input) }.value
+            if !Task.isCancelled { info=card ?? [:] }
         }
         .padding(20).frame(maxWidth:.infinity,alignment:.leading)
         .foregroundStyle(Color(red:0.16,green:0.14,blue:0.20))
@@ -788,6 +799,7 @@ struct ResultsView:View{
     @State private var sort="Catalog order"
     // Pages come from the Rust session, which filters and sorts; only loaded pages are held here.
     @State private var rows:[Record]=[]
+    @State private var previews:[String:String]=[:]
     @State private var total = -1
     private var sortKey:String{["Catalog order":"catalog","Effect size":"effect","P-value":"pvalue"][sort] ?? "catalog"}
     private var weekly:Bool { topic == "Weekly digest" }
@@ -803,9 +815,10 @@ struct ResultsView:View{
         }
     }
     private func load(reset:Bool) async {
-        if reset { rows=[];total = -1 }
+        if reset { rows=[];previews=[:];total = -1 }
         guard let page=try? await store.resultsPage(filter:filter,direction:direction.lowercased(),sort:sortKey,offset:rows.count,topic:topic),
               !Task.isCancelled else{return}
+        previews.merge(page.notes){_,new in new}
         rows.append(contentsOf:page.rows)
         total=page.total
     }
@@ -821,7 +834,9 @@ struct ResultsView:View{
         if journal {
             ForEach(rows,id:\.journalDay) { record in
                 let today = Date()
-                let offset = record.journalDay - store.traitNotifications.ordinal(today)
+                // Older versions stored Gregorian ordinals instead of epoch days.
+                let day = record.journalDay > 700000 ? record.journalDay - 719163 : record.journalDay
+                let offset = day - store.traitNotifications.epochDay(today)
                 if let date = Calendar.current.date(byAdding:.day,value:offset,to:today) {
                     Text(date,format:.dateTime.year().month(.wide).day()).font(.headline)
                 }
@@ -830,7 +845,7 @@ struct ResultsView:View{
         } else {
             ForEach(groupedRows,id:\.0.id) { record,variants in
                 if weekly { StoryScene(name:storySceneName(record.text("traitName"))).frame(height:145) }
-                if notes { Text(verbatim:store.note(record.id)).lineLimit(3) }
+                if notes { Text(verbatim:previews[String(record.id)] ?? "").lineLimit(3) }
                 matchButton(record)
                 if variants>1{Text("+ \(variants-1) more \(variants==2 ? "variant" : "variants") for this trait").font(.footnote).foregroundStyle(.secondary)}
             }

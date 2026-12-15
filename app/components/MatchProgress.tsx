@@ -15,5 +15,6 @@ export default function MatchProgress({ message, done, close, cancel }: { messag
     <h2>Your discoveries</h2>
     <p role="status">{message}</p>
     {done ? <button className="story-primary" onClick={close}>Close</button> : <progress aria-label="Matching" />}
+    {!done && cancel && <button onClick={cancel}>Cancel</button>}
   </dialog>;
 }

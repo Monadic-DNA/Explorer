@@ -220,7 +220,7 @@ export default function ConversionOnboarding({
   mode = "guided",
 }: ConversionOnboardingProps) {
   const { genotypeData, isUploaded, isLoading, error, originalFileName, uploadGenotype } = useGenotype();
-  const { addResultsBatch, savedResults, getTopResultsByRelevance, hasResult } = useResults();
+  const { matchUpload, addResultsBatch, savedResults, getTopResultsByRelevance, hasResult } = useResults();
 
   const [mounted, setMounted] = useState(false);
   const [currentStep, setCurrentStep] = useState<OnboardingStep>("intro");
@@ -843,7 +843,11 @@ RESPONSE STRUCTURE:
                     onChange={async (event) => {
                       const file = event.target.files?.[0];
                       if (!file) return;
-                      const uploaded = await uploadGenotype(file, "onboarding_upload");
+                      if (savedResults.length && !window.confirm("Matching this file will replace your current results and Favorites in this tab. Continue?")) {
+                        event.target.value = "";
+                        return;
+                      }
+                      const uploaded = await uploadGenotype(file, "onboarding_upload", matchUpload);
                       if (uploaded) {
                         trackOnboardingAction("own_data_uploaded");
                       }

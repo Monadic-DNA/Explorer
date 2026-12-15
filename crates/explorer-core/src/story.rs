@@ -213,7 +213,7 @@ fn assemble(
         let mut best = vec![];
         for (rank, id, simple, art) in choices.into_iter().take(40) {
             let r = lookup(id)?;
-            if crate::quality::p_value(text(&r, "pValue")).is_some_and(|p| p > 5e-7) {
+            if crate::quality::p_value(text(&r, "pValue")).is_none_or(|p| !p.is_finite() || !(0.0..=5e-7).contains(&p)) {
                 continue;
             }
             let evidence = crate::quality::evidence(&r);
@@ -353,7 +353,7 @@ pub fn plan(conn: &Connection) -> Result<Value, String> {
     plan["key"] = json!(hash);
     if let Some(saved) = meta(conn, "dna_story")? {
         if let Ok(book) = serde_json::from_str::<Value>(&saved) {
-            if book["key"] == plan["key"] && book["enhanced"] == true {
+            if book == plan || (book["key"] == plan["key"] && book["enhanced"] == true) {
                 return Ok(book);
             }
         }
@@ -422,11 +422,12 @@ pub fn reflect(mut book: Value, input: &Value) -> Result<Value, String> {
             || q.chars()
                 .any(|c| !c.is_alphabetic() && !" ,’'?-".contains(c))
             || [
-                "diagnos", "genet", "risk", "disease", "cancer", "medicat", "treat", "should",
+                "diagnos", "genet", "disease", "cancer", "medicat", "treat", "should",
                 " dna", "variant", "predict",
             ]
             .iter()
             .any(|w| lower.contains(w))
+            || lower.split(|c: char| !c.is_alphabetic()).any(|word| word.starts_with("risk"))
         {
             return Err(
                 "The reflection could not be verified. Your existing story is unchanged.".into(),

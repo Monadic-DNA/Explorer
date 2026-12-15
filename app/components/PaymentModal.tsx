@@ -1,5 +1,6 @@
 "use client";
 
+import { subscriptionWallet } from "@/lib/subscription-wallet";
 import { useState, useEffect } from 'react';
 import { useDynamicContext } from '@dynamic-labs/sdk-react-core';
 import { parseUnits, encodeFunctionData, createPublicClient, http, formatUnits } from 'viem';
@@ -28,7 +29,7 @@ type Step = 'choice' | 'amount' | 'currency' | 'confirm' | 'processing' | 'confi
 export default function PaymentModal({ isOpen = true, onClose, onSuccess, display = 'modal' }: PaymentModalProps) {
   const { primaryWallet, user } = useDynamicContext();
   // Card billing needs the verified address. Stablecoin transfers use primaryWallet for signing.
-  const cardWalletAddress = primaryWallet?.address || user?.verifiedCredentials?.find((credential: { address?: string }) => credential.address)?.address;
+  const cardWalletAddress = subscriptionWallet(user);
   const [step, setStep] = useState<Step>('choice');
   const [amount, setAmount] = useState('4.99');
   const [currency, setCurrency] = useState<Currency>('USDC');

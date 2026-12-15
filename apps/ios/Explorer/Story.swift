@@ -23,10 +23,22 @@ struct StoryBook {
         chapters=try JSONDecoder().decode([Chapter].self,from:JSONSerialization.data(withJSONObject:input["chapters"] ?? []))
     }
 
-    @MainActor func pdf(coverName:String) throws -> URL {
+    // Remove exports left by older versions or an interrupted share.
+    static func removeAbandonedExports() {
+        let files=FileManager.default
+        guard let urls=try? files.contentsOfDirectory(at:files.temporaryDirectory,includingPropertiesForKeys:nil) else {return}
+        for url in urls where url.pathExtension=="pdf" {
+            let name=url.deletingPathExtension().lastPathComponent
+            if name=="My-DNA-Story" || (name.hasPrefix("My-DNA-Story-") && UUID(uuidString:String(name.dropFirst("My-DNA-Story-".count))) != nil) {
+                try? files.removeItem(at:url)
+            }
+        }
+    }
+
+    func pdf(coverName:String) throws -> URL {
         let paper=CGRect(x:0,y:0,width:595,height:842)
-        let url=FileManager.default.temporaryDirectory.appendingPathComponent("My-DNA-Story.pdf")
-        try UIGraphicsPDFRenderer(bounds:paper).writePDF(to:url) { renderer in
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent("My-DNA-Story-\(UUID().uuidString).pdf")
+        let data=UIGraphicsPDFRenderer(bounds:paper).pdfData { renderer in
             var y:CGFloat=36
             func page() {
                 renderer.beginPage()
@@ -71,6 +83,8 @@ struct StoryBook {
                 line(c.question,13,true)
             }
         }
+        try Task.checkCancellation()
+        try data.write(to:url,options:[.atomic,.completeFileProtection])
         return url
     }
 
@@ -135,7 +149,6 @@ struct StoryReader:View {
     @State private var page=0
     @State private var chapter:Int?
     @State private var coverName=""
-    @State private var exportURL:URL?
 
     var body:some View {
         NavigationStack {
@@ -151,7 +164,7 @@ struct StoryReader:View {
                         else { Text("MONADIC DNA").font(.caption.bold()).tracking(2) }
                     }
                     ToolbarItem(placement:.confirmationAction) {
-                        Button(intro ? "Skip" : "Close"){if store.busy {store.cancel()};store.story=nil}
+                        Button(intro ? "Skip" : "Close"){store.closeStory()}
                     }
                 }
         }
@@ -162,8 +175,8 @@ struct StoryReader:View {
                 }
             }.modifier(ExplorerMessages()).environmentObject(store)
         }
-        .sheet(isPresented:Binding(get:{exportURL != nil},set:{if !$0 {exportURL=nil}})){
-            if let url=exportURL { DocumentExporter(url:url) }
+        .sheet(isPresented:Binding(get:{store.storyPDF != nil},set:{if !$0 {store.removeStoryPDF()}})){
+            if let url=store.storyPDF { DocumentExporter(url:url) }
         }
         .modifier(ExplorerMessages(openAccount:account))
     }
@@ -221,9 +234,7 @@ struct StoryReader:View {
                         .buttonStyle(.borderedProminent).disabled(store.busy || !store.shareResultsWithLLM)
                     TextField("Name on PDF cover (optional)",text:$coverName).textFieldStyle(.roundedBorder).onChange(of:coverName){ value in coverName=String(value.prefix(48)) }
                     Button("Save illustrated PDF") {
-                        do {
-                            exportURL=try book.pdf(coverName:coverName)
-                        } catch { store.error=error.localizedDescription }
+                        store.exportStory(book,coverName:coverName)
                     }.buttonStyle(.bordered).disabled(store.busy)
                     Text("The PDF includes your personal findings. Save it somewhere private.").font(.footnote)
                 } else {

@@ -59,7 +59,7 @@ internal fun discoveryBitmap(context:Context, card:JSONObject, theme:String, qr:
     canvas.drawRect(0f,0f,360f,75f,paint)
     if(card.has("fact")) {
         val key=Core.call("story_scene",json("name" to card.optString("title"))) as String
-        image(scenes.getValue(key),100,0,160,96)
+        image(scenes[key] ?: R.drawable.vault_story_lab,100,0,160,96)
     } else {
         image(R.drawable.vault_home_nucleotide_peek,60,0,240,103)
         image(illustrations[card.optString("art")] ?: R.drawable.vault_dial_traits,283,12,58)
@@ -124,6 +124,12 @@ internal fun discoveryBitmap(context:Context, card:JSONObject, theme:String, qr:
     }
 }
 
+internal fun clearDiscoveryShares(cache: File) {
+    File(cache,"discoveries").listFiles()?.filter {
+        it.name.startsWith("discovery-") && it.extension == "png"
+    }?.forEach { it.delete() }
+}
+
 private suspend fun shareDiscovery(context:Context, bitmap:Bitmap) {
     val uri = withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir,"discoveries").apply { mkdirs() }
@@ -161,7 +167,11 @@ private suspend fun shareDiscovery(context:Context, bitmap:Bitmap) {
         Core.obj("discovery_card",json("result" to result,"uncertain" to uncertain,"format" to format,
             "includeName" to consent,"consent" to consent))
     }
-    val bitmap=remember(card,theme,qr) { discoveryBitmap(context,card,theme,qr) }
+    val bitmap = key(card,theme,qr) {
+        produceState<Bitmap?>(null) {
+            value = withContext(Dispatchers.Default) { discoveryBitmap(context,card,theme,qr) }
+        }.value
+    }
     val description=listOf("title","caption","fact","evidence","science").mapNotNull {
         card.optString(it).takeIf(String::isNotBlank)
     }.joinToString(" ")
@@ -170,7 +180,8 @@ private suspend fun shareDiscovery(context:Context, bitmap:Bitmap) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
                 Text("Preview your card",style=MaterialTheme.typography.titleLarge)
                 CardChoices(listOf("My discovery","The science","Just for fun"),format){format=it}
-                Image(bitmap.asImageBitmap(),description,Modifier.fillMaxWidth().heightIn(max=345.dp))
+                if (bitmap == null) CircularProgressIndicator()
+                else Image(bitmap.asImageBitmap(),description,Modifier.fillMaxWidth().heightIn(max=345.dp))
                 CardChoices(themes.keys.toList(),theme){theme=it}
                 CardOption(when(format) {
                     "Just for fun" -> "Include trait name"
@@ -182,7 +193,8 @@ private suspend fun shareDiscovery(context:Context, bitmap:Bitmap) {
                 if(failed) Text("Couldn’t open sharing. Please try again.")
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={preview=false}) { Text("Cancel") }
-                    Button(enabled=!sharing && (funOnly || consent),onClick={
+                    Button(enabled=bitmap != null && !sharing && (funOnly || consent),onClick={
+                        if (bitmap == null) return@Button
                         sharing=true
                         scope.launch {
                             try { shareDiscovery(context,bitmap) }

@@ -28,6 +28,7 @@ type Attachment = {
 };
 
 type Message = {
+  requestId?: symbol;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: Date;
@@ -74,6 +75,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialInput]);
+  const inFlight = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -346,12 +348,20 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
     return parts.join('\n');
   };
 
+  function updateReply(requestId: symbol, patch: Partial<Message>) {
+    setMessages(prev => prev.map(message =>
+      message.requestId === requestId && message.role === "assistant" ? { ...message, ...patch } : message
+    ));
+  }
+
   const handleSendMessage = async (queryOverride?: string) => {
-    if (isLoading) return;
+    if (inFlight.current) return;
     const query = (queryOverride ?? inputValue).trim();
     if (!query) return;
 
     setInputValue("");
+    inFlight.current = true;
+    const requestId = Symbol();
     setIsLoading(true);
     setError(null);
     setAttachmentError(null);
@@ -375,6 +385,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         const errorMessage = err instanceof Error ? err.message : "Failed to process attachments";
         setInputValue(query);
         setError(errorMessage);
+        inFlight.current = false;
         setIsLoading(false);
         setLoadingStatus('');
         return;
@@ -437,6 +448,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       // Add system message to conversation history (only for first message)
       if (shouldIncludeContext) {
         const systemMessage: Message = {
+          requestId,
           role: 'system',
           content: systemPrompt,
           timestamp: new Date(),
@@ -447,7 +459,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       // Add user message to conversation history
       const userMessage: Message = {
-        role: 'user',
+        requestId, role: 'user',
         content: query,
         timestamp: new Date(),
         attachments: processedAttachments.length > 0 ? processedAttachments : undefined
@@ -456,7 +468,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       // Create an initial assistant message with empty content
       const assistantMessage: Message = {
-        role: 'assistant',
+        requestId, role: 'assistant',
         content: '',
         timestamp: new Date(),
         studiesUsed: shouldIncludeContext ? relevantResults : undefined
@@ -481,15 +493,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         }
 
         accumulatedContent += chunk;
-        // Update the last message (assistant message) with accumulated content
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1] = {
-            ...updated[updated.length - 1],
-            content: accumulatedContent
-          };
-          return updated;
-        });
+        updateReply(requestId, { content: accumulatedContent });
       }
 
       if (!accumulatedContent) {
@@ -501,15 +505,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       const displayContent = extracted.answer;
       const followupQuestions = extracted.questions;
 
-      setMessages(prev => {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...updated[updated.length - 1],
-          content: displayContent,
-          followupQuestions,
-        };
-        return updated;
-      });
+      updateReply(requestId, { content: displayContent, followupQuestions });
 
       // Clear attachments after successful send
       setAttachedFiles([]);
@@ -532,20 +528,23 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       setError(errorMessage);
       setInputValue(query);
 
-      setMessages(messages);
+      setMessages(prev => prev.filter(message => message.requestId !== requestId));
     } finally {
+      inFlight.current = false;
       setIsLoading(false);
       setLoadingStatus('');
     }
   };
 
   const handleResearch = async () => {
-    if (isLoading) return;
+    if (inFlight.current) return;
     if (!requirePremium()) return;
     const query = inputValue.trim();
     if (!query) return;
 
     setInputValue('');
+    inFlight.current = true;
+    const requestId = Symbol();
     setIsLoading(true);
     setError(null);
     setAttachmentError(null);
@@ -557,8 +556,8 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       source: 'research',
     });
 
-    const userMessage: Message = { role: 'user', content: query, timestamp: new Date() };
-    const assistantMessage: Message = { role: 'assistant', content: '', timestamp: new Date() };
+    const userMessage: Message = { requestId, role: 'user', content: query, timestamp: new Date() };
+    const assistantMessage: Message = { requestId, role: 'assistant', content: '', timestamp: new Date() };
     setMessages(prev => [...prev, userMessage, assistantMessage]);
 
     try {
@@ -586,11 +585,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
           isFirstChunk = false;
         }
         accumulatedContent += chunk;
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1] = { ...updated[updated.length - 1], content: accumulatedContent };
-          return updated;
-        });
+        updateReply(requestId, { content: accumulatedContent });
       }
 
       if (!accumulatedContent) throw new Error('No response from research pipeline.');
@@ -599,19 +594,16 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       const displayContent = extracted.answer;
       const followupQuestions = extracted.questions;
 
-      setMessages(prev => {
-        const updated = [...prev];
-        updated[updated.length - 1] = { ...updated[updated.length - 1], content: displayContent, followupQuestions, researchMeta: capturedAngles };
-        return updated;
-      });
+      updateReply(requestId, { content: displayContent, followupQuestions, researchMeta: capturedAngles });
     } catch (err) {
       console.error('[Research] Error:', err);
       let errorMessage = err instanceof Error ? err.message : 'Research failed.';
       if (errorMessage.includes('429')) errorMessage = 'Rate limit exceeded. Please wait and try again.';
       setError(errorMessage);
       setInputValue(query);
-      setMessages(messages);
+      setMessages(prev => prev.filter(message => message.requestId !== requestId));
     } finally {
+      inFlight.current = false;
       setIsLoading(false);
       setLoadingStatus('');
     }

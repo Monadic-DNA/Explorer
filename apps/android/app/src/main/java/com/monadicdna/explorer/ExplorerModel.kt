@@ -162,6 +162,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var locking by mutableStateOf(false)
         private set
     init {
+        clearDiscoveryShares(app.cacheDir)
         viewModelScope.launch {
             snapshotFlow { profile to profileFields.toMap() }.collect { if(dataUnlocked && !loadingCustomization) saveCustomizationSoon() }
         }
@@ -253,6 +254,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun unlockSavedData()=run("Unlocking saved data"){unlockData()}
     private fun wipeMemory() {
+        clearDiscoveryShares(getApplication<Application>().cacheDir)
         story=null
         storeHandle=null
         metadata=JSONObject();resultCount=0;resultsVersion++;messages.clear();report="";reportQuestions=emptyList();selectedStudy=null;dashboard=null
@@ -311,7 +313,15 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
                 syncing=true
                 try{do{syncAgain=false;syncOnce()}while(syncAgain);syncMessage="";break}
                 catch(e:CancellationException){throw e}
-                catch(e:Exception){syncMessage="Sync will retry: ${e.message ?: "connection problem"}"}
+                catch(e:Exception){
+                    val reason=e.message ?: "connection problem"
+                    if(reason.startsWith("Sync paused.")) {
+                        syncMessage=reason
+                        notice=reason
+                        return@launch
+                    }
+                    syncMessage="Sync will retry: $reason"
+                }
                 finally{syncing=false}
                 delay(delayMs);delayMs=(delayMs*2).coerceAtMost(300000)
             }
@@ -430,7 +440,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     suspend fun refreshTraitNotifications() {
         if(storeHandle==null){traitNotifications.schedule();return}
-        if(!traitNotifications.enabled) return
+        if(!traitNotifications.enabled) { traitNotifications.schedule(); return }
         val day=java.time.LocalDate.now().toEpochDay()
         val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",
             storeInput("day" to day,"todayId" to traitNotifications.scheduledStudy(day))) }
@@ -542,6 +552,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
                 val sunday=java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY)
                 input.put("week",java.time.LocalDate.now().with(sunday).toEpochDay())
             }
+            if (topic == "Notes") input.put("includeNotePreviews",true)
             Core.obj("store_results_page",input)
         }
     }
@@ -941,13 +952,24 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         presentStory(intro)
     }
 
-    fun writeStory()=runScoped("Writing chapter openings",TaskKind.AI) {
-        val book=story ?: return@runScoped
-        check(premiumActive && shareResultsWithLLM){"Premium and AI sharing are required."}
-        val response=complete(Core.obj("story_prompt",book))
-        ensureActiveTask()
-        if(story!==book || !shareResultsWithLLM || !premiumActive) return@runScoped
-        story=Core.obj("store_story_save",storeInput("key" to book.getString("key"),"response" to response))
+    private var storyTask:Job?=null
+    fun closeStory() {
+        storyTask?.cancel()
+        storyTask=null
+        story=null
+    }
+
+    fun writeStory() {
+        if (busy) return
+        runScoped("Writing chapter openings",TaskKind.AI) {
+            val book=story ?: return@runScoped
+            check(premiumActive && shareResultsWithLLM){"Premium and AI sharing are required."}
+            val response=complete(Core.obj("story_prompt",book))
+            ensureActiveTask()
+            if(story!==book || !shareResultsWithLLM || !premiumActive) return@runScoped
+            story=Core.obj("store_story_save",storeInput("key" to book.getString("key"),"response" to response))
+        }
+        storyTask=task
     }
 
     fun generateReport(kind: String) = runScoped("Generating $kind report",TaskKind.AI) {

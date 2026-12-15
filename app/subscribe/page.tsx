@@ -1,5 +1,6 @@
 "use client";
 
+import { subscriptionWallet } from "@/lib/subscription-wallet";
 import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import MenuBar from "../components/MenuBar";
@@ -18,7 +19,6 @@ function SubscribeContent() {
     hasActiveSubscription,
     checkingSubscription,
     subscriptionData,
-    refreshSubscription,
     initializeDynamic,
     isDynamicInitialized,
     openAuthModal,
@@ -31,13 +31,11 @@ function SubscribeContent() {
   }, [initializeDynamic, isDynamicInitialized]);
 
   const handlePaymentSuccess = async () => {
-    await refreshSubscription();
-    window.dispatchEvent(new CustomEvent("premiumAccessUpdated"));
     router.push("/subscribe/confirmed");
   };
 
   const paymentCancelled = searchParams.get("payment") === "cancelled";
-  const walletAddress = user?.verifiedCredentials?.find((c: any) => c.address)?.address;
+  const walletAddress = subscriptionWallet(user);
   const subscribeState = hasActiveSubscription ? "subscribed" : isAuthenticated ? "signed_in" : "signed_out";
 
   useEffect(() => {

@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -111,8 +113,8 @@ private fun readDocument(context: android.content.Context, uri: Uri, max: Int=15
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if(it)notificationScope.launch{model.refreshTraitNotifications()}
     }
-    LaunchedEffect(model.resultCount,model.notificationsEnabled) {
-        if(model.resultCount>0&&model.notificationsEnabled&&android.os.Build.VERSION.SDK_INT>=33&&!model.traitNotifications.canNotify()) {
+    LaunchedEffect(model.resultCount,model.notificationsEnabled,model.weeklyEnabled) {
+        if(model.resultCount>0&&(model.notificationsEnabled || model.weeklyEnabled)&&android.os.Build.VERSION.SDK_INT>=33&&!model.traitNotifications.canNotify()) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -295,7 +297,17 @@ private fun reportedEffectLabel(record:JSONObject):String{
 @Composable internal fun StudyScreen(model: ExplorerModel,study: JSONObject,onContinueChat:()->Unit){
     val context=LocalContext.current
     val studyId=study.optInt("id")
-    val result=remember(model.resultsVersion,studyId){model.resultFor(studyId)}
+    val details = key(studyId,model.resultsVersion,model.favoritesVersion,model.notesVersion) {
+        produceState<Triple<JSONObject?,Boolean,String>?>(null) {
+            value=withContext(Dispatchers.IO) {
+                val result=model.resultFor(studyId)
+                if(result==null) Triple(null,false,"")
+                else Triple(result,model.isFavorite(studyId),model.note(studyId))
+            }
+        }.value
+    }
+    if(details==null) { CircularProgressIndicator();return }
+    val (result,favorite,note)=details
     val hasDNA=model.dataUnlocked&&model.metadata.optInt("count")>0
     val hasCommentary=model.commentaryStudyId==studyId&&model.commentary.isNotEmpty()
     var researchOpen by remember(studyId){mutableStateOf(false)}
@@ -310,14 +322,13 @@ private fun reportedEffectLabel(record:JSONObject):String{
             }
             if(result!=null){
                 ResultCard(result,showTrait=false)
-                val favorite=remember(studyId,model.favoritesVersion,model.resultsVersion){model.isFavorite(studyId)}
                 OutlinedButton(onClick={model.setFavorite(studyId,!favorite)}) {
                     Icon(if(favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,null,tint=Color(0xFF983853))
                     Spacer(Modifier.width(8.dp))
                     Text(if(favorite) "Remove from Favorites" else "Add to Favorites")
                 }
                 if(model.dataUnlocked) key(studyId,model.notesVersion) {
-                    TraitNote(model.note(studyId)) { body -> model.saveNote(studyId,body) }
+                    TraitNote(note) { body -> model.saveNote(studyId,body) }
                 }
                 DiscoveryShare(result,uncertainEffectType(result))
                 if(!model.shareResultsWithLLM)Consent(model)
@@ -372,9 +383,14 @@ private fun reportedEffectLabel(record:JSONObject):String{
 
 @Composable internal fun ResultCard(result: JSONObject, showTrait: Boolean=true, onClick: (()->Unit)?=null){
     val uncertain = uncertainEffectType(result)
-    val info = remember(result.toString()) {
-        Core.obj("trait_card", json("result" to result, "uncertain" to uncertain))
+    val info = key(result) {
+        produceState<JSONObject?>(null) {
+            value=withContext(Dispatchers.Default) {
+                Core.obj("trait_card",json("result" to result,"uncertain" to uncertain))
+            }
+        }.value
     }
+    if(info==null) { Spacer(Modifier.height(220.dp));return }
     val category = info.getString("category")
     val (icon, tint) = when(category) {
         "cardiometabolic" -> Icons.Default.FavoriteBorder to Color(0xFFAA3457)
@@ -457,11 +473,15 @@ private fun reportedEffectLabel(record:JSONObject):String{
     val favorites = topic == "Favorites"
     val art = collectionArt(topic)
     val query = listOf(topic,filter,direction,sort,model.resultsVersion,if(favorites) model.favoritesVersion else if(notes) model.notesVersion else 0)
+    val previews = remember(query) { mutableMapOf<Int,String>() }
     var rows by remember(query){mutableStateOf(emptyList<JSONObject>())}
     var total by remember(query){mutableIntStateOf(-1)}
     val sortKey=mapOf("Catalog order" to "catalog","Effect size" to "effect","P-value" to "pvalue")[sort]!!
     suspend fun nextPage() {
         val page=model.resultsPage(filter,direction.lowercase(),sortKey,rows.size,topic=topic)
+        page.optJSONObject("notePreviews")?.let { notes ->
+            notes.keys().forEach { previews[it.toInt()] = notes.getString(it) }
+        }
         rows=rows+page.getJSONArray("rows").objects()
         total=page.getInt("total")
     }
@@ -524,7 +544,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
                             style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(vertical=8.dp))
                     }
                     if(notes && model.dataUnlocked) {
-                        val note=remember(result,model.notesVersion){model.note(result.getInt("studyId"))}
+                        val note=previews[result.getInt("studyId")].orEmpty()
                         Text(note,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,modifier=Modifier.padding(vertical=8.dp))
                     }
                     if(weekly) StoryScene(sceneName(result.optString("traitName")),Modifier.fillMaxWidth().height(145.dp))
@@ -938,12 +958,12 @@ private fun reportHtml(title: String, markdown: String, logo: String=""): String
         Row(Modifier.fillMaxWidth().toggleable(value=model.notificationsEnabled,enabled=!model.busy,role=Role.Switch,onValueChange=model::changeNotificationsEnabled),verticalAlignment=Alignment.CenterVertically){
             Text(if(model.notificationsEnabled)"On" else "Off",Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge);Switch(checked=model.notificationsEnabled,onCheckedChange=null,enabled=!model.busy)
         }
-        Row(Modifier.fillMaxWidth().toggleable(value=model.weeklyEnabled,enabled=model.notificationsEnabled && !model.busy,
+        Row(Modifier.fillMaxWidth().toggleable(value=model.weeklyEnabled,enabled=!model.busy,
             role=Role.Switch,onValueChange=model::setWeeklyDigest),verticalAlignment=Alignment.CenterVertically) {
             Text("Sunday digest",Modifier.weight(1f))
-            Switch(checked=model.weeklyEnabled,onCheckedChange=null,enabled=model.notificationsEnabled && !model.busy)
+            Switch(checked=model.weeklyEnabled,onCheckedChange=null,enabled=!model.busy)
         }
-        Text("On Sundays, replace the daily alert with an invitation to explore up to three traits. The digest notification hides trait names.",style=MaterialTheme.typography.bodySmall)
+        Text("On Sundays, get an invitation to explore up to three traits. The digest notification hides trait names.",style=MaterialTheme.typography.bodySmall)
         TextButton(onClick=model::testTraitNotification,enabled=!model.busy&&model.notificationsEnabled){Text("Send test notification in 15 seconds")}
         TextButton(onClick={confirm=true},enabled=!model.busy&&(model.dataUnlocked||model.dataVault.exists)){Text("Delete data from this device")}
     }

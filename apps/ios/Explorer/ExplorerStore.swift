@@ -210,7 +210,7 @@ import UIKit
     }
     func unlockSavedData(){work("Unlocking saved data"){try await self.unlockData()}}
     private func wipeMemory(){
-        story=nil
+        closeStory()
         storeHandle=nil;billing.refreshPasses();dataUnlocked=false;syncEnabled=false;metadata=[:];resultCount=0;resultsVersion+=1;messages=[];researchAngles=[:];chatFollowups=[];report="";reportQuestions=[];selectedStudy=nil;commentary="";commentaryStudyId=0
         restoreCustomization(["fields":[:],"context":""])
     }
@@ -287,6 +287,12 @@ import UIKit
                 syncing=true
                 do{repeat{syncAgain=false;try await syncOnce()}while syncAgain;syncMessage="";syncing=false;break}
                 catch is CancellationError{syncing=false;return}
+                catch let failure as Core.Failure where failure.message.hasPrefix("Sync paused.") {
+                    syncing=false
+                    syncMessage=failure.message
+                    notice=failure.message
+                    return
+                }
                 catch{syncMessage="Sync will retry: \(error.localizedDescription)"}
                 syncing=false
                 try? await Task.sleep(nanoseconds:delay);delay=min(delay*2,300_000_000_000)
@@ -411,7 +417,7 @@ import UIKit
 
     func refreshTraitNotifications() async throws {
         guard traitNotifications.enabled else { return }
-        let input=try discoveryInput(day:traitNotifications.ordinal(Date()))
+        let input=try discoveryInput(day:traitNotifications.epochDay(Date()))
         let candidates=try await Task.detached{try Core.call("store_notification_candidates",input) as? [[String:Any]] ?? []}.value
         await traitNotifications.replaceQueue(candidates)
     }
@@ -497,24 +503,22 @@ import UIKit
         chatDraft="I've just read the AI interpretation of my result for \"\(trait)\" (study: \"\(title)\"). \(genotypeContext) I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n\(commentary)\n\nFollow-up question: "
     }
 
-    func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100,topic:String="") async throws -> (rows:[Record],total:Int) {
+    func resultsPage(filter:String,direction:String,sort:String,offset:Int,limit:Int=100,topic:String="") async throws -> (rows:[Record],total:Int,notes:[String:String]) {
         // Screens can ask while locked; there is nothing to show until the store is open.
-        guard storeHandle != nil else{return ([],0)}
+        guard storeHandle != nil else{return ([],0,[:])}
         var input=try storeInput(["topic":topic,"filter":filter,"direction":direction,"sort":sort,"offset":offset,"limit":limit])
+        if topic=="Notes" {input["includeNotePreviews"]=true}
         if topic=="Weekly digest" {
             // Match Android's local Sunday, expressed as days since 1970.
-            let calendar=Calendar(identifier:.gregorian)
-            let now=Date()
-            let epoch=calendar.date(from:DateComponents(year:1970,month:1,day:1))!
-            input["week"]=(calendar.dateComponents([.day],from:epoch,to:now).day ?? 0) - calendar.component(.weekday,from:now) + 1
+            input["week"]=traitNotifications.weekStart(Date())
         }
         let page=try await Task.detached{[input] in try Core.object("store_results_page",input)}.value
-        return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0)
+        return ((page["rows"] as? [[String:Any]] ?? []).map(Record.init),page["total"] as? Int ?? 0,page["notePreviews"] as? [String:String] ?? [:])
     }
     @Published private(set) var notesVersion = 0
-    func note(_ id:Int) -> String {
-        guard dataUnlocked else { return "" }
-        return (try? Core.call("store_trait_note",storeInput(["studyId":id])) as? String) ?? ""
+    func note(_ id:Int) async -> String? {
+        guard dataUnlocked,let input=try? storeInput(["studyId":id]) else { return nil }
+        return await Task.detached { try? Core.call("store_trait_note",input) as? String }.value
     }
     func saveNote(_ id:Int,body:String) -> Bool {
         guard dataUnlocked else { return false }
@@ -536,9 +540,13 @@ import UIKit
         }
     }
     @Published private(set) var favoritesVersion = 0
-    func isFavorite(_ id:Int) -> Bool {
-        guard dataUnlocked else { return false }
-        return (try? Core.call("store_favorite",storeInput(["studyId":id])) as? Bool) ?? false
+    func studyDetails(_ id:Int) async -> (Record?,Bool) {
+        guard dataUnlocked,let input=try? storeInput(["studyId":id]) else { return (nil,false) }
+        return await Task.detached {
+            let result=try? Core.call("store_result",input) as? [String:Any]
+            let saved=try? Core.call("store_favorite",input) as? Bool
+            return (result.map(Record.init),saved ?? false)
+        }.value
     }
     func setFavorite(_ id:Int, save:Bool) {
         guard dataUnlocked else { return }
@@ -881,6 +889,36 @@ import UIKit
         self.persistWork()
         onSent()
     }}
+    @Published private(set) var storyPDF:URL?
+    private var storyTask:Task<Void,Never>?
+    func presentStoryPDF(_ url:URL) {
+        removeStoryPDF()
+        storyPDF=url
+    }
+    func removeStoryPDF() {
+        if let url=storyPDF { try? FileManager.default.removeItem(at:url) }
+        storyPDF=nil
+    }
+    func closeStory() {
+        storyTask?.cancel()
+        storyTask=nil
+        removeStoryPDF()
+        selectedStudy=nil
+        story=nil
+    }
+    func exportStory(_ book:StoryBook,coverName:String) {
+        guard !busy,premiumActive,story?.key==book.key else { return }
+        work("Preparing PDF") {
+            let render=Task.detached { try book.pdf(coverName:coverName) }
+            let url=try await withTaskCancellationHandler(operation:{try await render.value},onCancel:{render.cancel()})
+            guard !Task.isCancelled,self.dataUnlocked,self.story?.key==book.key else {
+                try? FileManager.default.removeItem(at:url)
+                return
+            }
+            self.presentStoryPDF(url)
+        }
+        storyTask=task
+    }
     @Published var story:StoryBook?
     private(set) var storyIntro=false
     private func presentStory(intro:Bool,automatic:Bool=false) async throws {
@@ -904,6 +942,7 @@ import UIKit
         }
     }
     func writeStory() {
+        guard !busy else {return}
         work("Writing chapter openings",aiOperation:true) {
             try self.ensureAISharing()
             guard let book=self.story,self.premiumActive else { return }
@@ -912,6 +951,7 @@ import UIKit
             guard self.story?.key==book.key,self.premiumActive else { return }
             self.story=try StoryBook(Core.object("store_story_save",self.storeInput(["key":book.key,"response":response])))
         }
+        storyTask=task
     }
 
     func generateReport(_ kind:String){work("Generating report",aiOperation:true){

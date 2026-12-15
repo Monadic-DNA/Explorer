@@ -36,8 +36,8 @@ class TraitNotifications(private val context: Context) {
 
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean(ENABLED, on).apply()
-        if (on) schedule()
-        else clear()
+        if (!on) clear()
+        schedule()
     }
 
     fun scheduledStudy(day: Long): Int? {
@@ -55,22 +55,23 @@ class TraitNotifications(private val context: Context) {
 
     fun schedule() {
         cancelAlarms(includeTest=false)
-        if (!enabled || !canNotify()) return
-        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrNull() ?: return
-        if (queue.length() == 0) return
+        if (!canNotify()) return
+        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrDefault(JSONArray())
+        val daily = enabled && queue.length() > 0
+        val weekly = weeklyEnabled && (!enabled || daily)
         ensureChannel()
         val firstDay = nextDelivery(ZonedDateTime.now())
         val ids = mutableListOf<Int>()
         if(prefs.getString(ALARM_IDS,"").orEmpty().split(',').contains(TEST_REQUEST_CODE.toString()))ids.add(TEST_REQUEST_CODE)
         repeat(30) { index ->
-            val candidate = queue.getJSONObject(floorMod(firstDay.toLocalDate().toEpochDay() + index, queue.length()).toInt())
             val trigger = firstDay.plusDays(index.toLong())
+            if (!shouldSchedule(trigger,daily,weekly)) return@repeat
             val requestCode = floorMod(trigger.toLocalDate().toEpochDay(), 100_000L).toInt()
             ids.add(requestCode)
-            val delivery = if (deliversDigest(trigger,weeklyEnabled))
+            val delivery = if (deliversDigest(trigger,weekly))
                 Intent(context,TraitNotificationReceiver::class.java)
                     .putExtra(EXTRA_WEEKLY,true).putExtra(EXTRA_NOTIFICATION_ID,requestCode)
-            else alarmIntent(candidate,requestCode)
+            else alarmIntent(queue.getJSONObject(floorMod(trigger.toLocalDate().toEpochDay(),queue.length().toLong()).toInt()),requestCode)
             val alarm = PendingIntent.getBroadcast(context, requestCode, delivery, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger.toInstant().toEpochMilli(), alarm)
         }
@@ -129,6 +130,9 @@ class TraitNotifications(private val context: Context) {
             return if(now.isBefore(nine)) nine else nine.plusDays(1)
         }
 
+        internal fun shouldSchedule(trigger:ZonedDateTime, daily:Boolean, weekly:Boolean) =
+            daily || deliversDigest(trigger,weekly)
+
         internal fun deliversDigest(trigger:ZonedDateTime, weekly:Boolean) =
             weekly && trigger.dayOfWeek == java.time.DayOfWeek.SUNDAY
 
@@ -153,10 +157,10 @@ class TraitNotificationReceiver : BroadcastReceiver() {
             notifications.schedule()
             return
         }
-        if (!notifications.enabled || !notifications.canNotify()) return
+        if (!notifications.canNotify()) return
         val studyId = intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1)
         val weekly = intent.getBooleanExtra(TraitNotifications.EXTRA_WEEKLY,false)
-        if (weekly && !notifications.weeklyEnabled || !weekly && studyId < 0) return
+        if (weekly && !notifications.weeklyEnabled || !weekly && (!notifications.enabled || studyId < 0)) return
         val open = PendingIntent.getActivity(context, if(weekly) -2 else studyId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

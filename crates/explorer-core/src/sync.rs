@@ -204,6 +204,13 @@ fn apply(store: &mut Store, input: &Value) -> Result<Value, String> {
             let local: i64 = meta(&tx, "importedAt")?.and_then(|v| v.parse().ok()).unwrap_or(0);
             let replaced_local = local > 0 && meta(&tx, "fileHash")?.as_deref() != header["fileHash"].as_str();
             if remote >= local {
+                if replaced_local && tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM favorites) OR EXISTS(SELECT 1 FROM journal)
+                     OR EXISTS(SELECT 1 FROM trait_notes) OR EXISTS(SELECT 1 FROM meta WHERE key='dna_story')",
+                    [], |r| r.get::<_, bool>(0),
+                ).map_err(sql)? {
+                    return Err("Sync paused. A different DNA file would erase local favorites, journal entries, notes or your story. Save anything you want to keep before importing the new file manually.".into());
+                }
                 tx.execute("DELETE FROM genotypes", []).map_err(sql)?;
                 {
                     let mut insert = tx.prepare("INSERT OR REPLACE INTO genotypes(rsid,call) VALUES(?1,?2)").map_err(sql)?;

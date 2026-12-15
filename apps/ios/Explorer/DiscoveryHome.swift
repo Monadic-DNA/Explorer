@@ -81,7 +81,7 @@ struct DiscoveryHome: View {
     var body: some View {
         TimelineView(.everyMinute) { timeline in
             let hour = Calendar.current.component(.hour, from:timeline.date)
-            let day = store.traitNotifications.ordinal(timeline.date)
+            let day = store.traitNotifications.epochDay(timeline.date)
             HStack(spacing:10) {
                 Text((5..<12).contains(hour) ? "Good morning" : (12..<18).contains(hour) ? "Good afternoon" : "Good evening")
                     .font(.custom("EBGaramond-Medium",size:35,relativeTo:.largeTitle))
@@ -184,10 +184,9 @@ private struct DiscoverySharePreview: View {
     @State private var consent=false
     @State private var qr=false
 
-    private var card:[String:String]? {
-        let input:[String:Any]=["result":result.raw,"uncertain":uncertain,"format":format,"includeName":consent,"consent":consent]
-        return try? Core.call("discovery_card",input) as? [String:String]
-    }
+    @State private var preview:(key:String,card:[String:String],image:UIImage)?
+    @State private var failed=false
+    private var previewKey:String { "\(result.id)|\(format)|\(theme)|\(consent)|\(qr)" }
     private var permission:String {
         switch format {
         case "Just for fun": return "Include trait name"
@@ -205,8 +204,9 @@ private struct DiscoverySharePreview: View {
                     })) {
                         ForEach(["My discovery","The science","Just for fun"],id:\.self){Text($0)}
                     }.pickerStyle(.segmented)
-                    if let card, let bitmap = DiscoveryPostcard.render(card:card,theme:theme,qr:qr) {
-                        let image=Image(uiImage:bitmap)
+                    if let preview,preview.key==previewKey {
+                        let card=preview.card
+                        let image=Image(uiImage:preview.image)
                         image.resizable().scaledToFit().frame(maxHeight:360).frame(maxWidth:.infinity)
                             .accessibilityLabel(["title","caption","fact","evidence","science"].compactMap{card[$0]}.joined(separator:" "))
                         Picker("Theme",selection:$theme) {
@@ -222,10 +222,20 @@ private struct DiscoverySharePreview: View {
                         } else {
                             Text("Showing a playful preview until you opt in.").font(.footnote)
                         }
-                    } else {
+                    } else if failed {
                         Text("Couldn’t create the card. Please try again.")
-                    }
-                }.padding()
+                    } else { ProgressView() }
+                }.padding().task(id:previewKey) {
+                    failed=false
+                    let key=previewKey
+                    let input:[String:Any]=["result":result.raw,"uncertain":uncertain,"format":format,"includeName":consent,"consent":consent]
+                    let card=await Task.detached { try? Core.call("discovery_card",input) as? [String:String] }.value
+                    guard !Task.isCancelled else { return }
+                    // SwiftUI ImageRenderer requires the main actor.
+                    if let card,let image=DiscoveryPostcard.render(card:card,theme:theme,qr:qr) {
+                        preview=(key,card,image)
+                    } else { failed=true }
+                }
             }.navigationTitle("Preview your card").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel"){dismiss()} } }
         }
@@ -367,11 +377,17 @@ struct TraitNote:View {
     @State private var draft=""
     @State private var deleting=false
 
+    @State private var saved=""
+    @State private var loaded=false
     var body:some View {
-        let saved=store.note(id)
         if !saved.isEmpty { Text(verbatim:saved).lineLimit(3) }
         Button { draft=saved;open=true } label: {
             Label(saved.isEmpty ? "Add a note" : "Edit note",systemImage:"square.and.pencil")
+        }.disabled(!loaded).task(id:[id,store.notesVersion]) {
+            loaded=false
+            guard let note=await store.note(id),!Task.isCancelled else { return }
+            saved=note
+            loaded=true
         }.sheet(isPresented:$open) {
             NavigationStack {
                 Form {

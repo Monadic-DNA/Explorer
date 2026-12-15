@@ -19,7 +19,7 @@ import {
 
 type GenotypeContextType = {
   genotypeData: Map<string, string> | null;
-  uploadGenotype: (file: File, source?: string, onParsed?: (data: Map<string,string>) => void) => Promise<boolean>;
+  uploadGenotype: (file: File, source?: string, onParsed?: (data: Map<string,string>, commit: () => void) => void) => Promise<boolean>;
   clearGenotype: () => void;
   isUploaded: boolean;
   isLoading: boolean;
@@ -75,7 +75,7 @@ export function GenotypeProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const uploadGenotype = async (file: File, source: string = 'unknown', onParsed?: (data: Map<string,string>) => void) => {
+  const uploadGenotype = async (file: File, source: string = 'unknown', onParsed?: (data: Map<string,string>, commit: () => void) => void) => {
     const dotIdx = file.name.lastIndexOf('.');
     const fileExtension = dotIdx !== -1 ? file.name.slice(dotIdx + 1).toLowerCase() : '';
 
@@ -114,7 +114,7 @@ export function GenotypeProvider({ children }: { children: React.ReactNode }) {
       trackGenotypeParseSucceeded(source, parseResult.detectedFormat, genotypeMap.size);
       trackGenotypeFileLoaded(file.size, genotypeMap.size, source, parseResult.detectedFormat, fileExtension);
 
-      applyGenotype({
+      const commit = () => applyGenotype({
         data: genotypeMap,
         fileHash: hash,
         originalFileName: file.name,
@@ -122,7 +122,8 @@ export function GenotypeProvider({ children }: { children: React.ReactNode }) {
         detectedFormat: parseResult.detectedFormat || null,
         fileExtension: fileExtension || null,
       });
-      onParsed?.(genotypeMap);
+      if (onParsed) onParsed(genotypeMap, commit);
+      else commit();
       return true;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Upload failed';
@@ -250,6 +251,18 @@ export default function UserDataUpload() {
     }
   };
 
+  const picker = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept=".txt,.tsv,.csv,.gz"
+      onChange={handleFileSelect}
+      className="genotype-file-input"
+      id="genotype-upload"
+      disabled={isLoading}
+    />
+  );
+
   if (isUploaded) {
     const fileSizeLabel = formatFileSize(originalFileSize);
     return (
@@ -268,6 +281,11 @@ export default function UserDataUpload() {
           )}
           <span className="genotype-status-privacy">The raw file stayed in this browser.</span>
         </div>
+        {picker}
+        <button className="genotype-clear" disabled={isLoading} onClick={() => fileInputRef.current?.click()}>
+          {isLoading ? "Reading file…" : "Replace file"}
+        </button>
+        {error && <div className="genotype-error">{error}</div>}
         <button
           className="genotype-clear"
           onClick={clearGenotype}
@@ -281,15 +299,7 @@ export default function UserDataUpload() {
 
   return (
     <div className="genotype-upload">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".txt,.tsv,.csv,.gz"
-        onChange={handleFileSelect}
-        className="genotype-file-input"
-        id="genotype-upload"
-        disabled={isLoading}
-      />
+      {picker}
       <label htmlFor="genotype-upload" className={`genotype-upload-label ${isLoading ? 'loading' : ''}`}>
         {isLoading ? 'Analyzing your genetic map...' : 'Choose File to Upload'}
       </label>

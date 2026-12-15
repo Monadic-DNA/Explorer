@@ -75,6 +75,26 @@ try {
   await page.locator(".modal-dialog").getByRole("button", { name: "Save", exact: true }).click();
   await intro.locator(".story-save").getByText("Saved", { exact: true }).waitFor();
   await intro.getByRole("button", {name:/Skip/}).click();
+  await page.getByRole("button", { name: /my data/i }).click();
+  await page.getByText(`${expected.parsedVariants.toLocaleString("en-US")} variants loaded`, { exact: false }).first().waitFor();
+  await page.locator("#genotype-upload").setInputFiles({
+    name: "replacement.txt", mimeType: "text/plain", buffer: readFileSync(root + "23andme-public.txt"),
+  });
+  const matching = page.getByRole("dialog", { name: "Matching your DNA" });
+  await matching.getByRole("button", { name: "Cancel" }).click();
+  await matching.waitFor({ state: "hidden" });
+  if (!await page.locator(".my-data-dropdown").isVisible()) {
+    await page.getByRole("button", { name: /my data/i }).click();
+  }
+  await page.locator(".genotype-status-file").filter({ hasText: "23andme-public.txt" }).waitFor();
+  await page.mouse.click(1350, 950);
+  await page.locator(".my-data-dropdown").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /run all/i }).click();
+  await page.locator(".disclaimer-text").evaluate(element => element.scrollTop = element.scrollHeight);
+  await page.locator(".disclaimer-button.primary").click();
+  await page.getByRole("heading", { name: "Analysis Complete!" }).waitFor({ timeout: 120000 });
+  await page.locator(".status-section.complete button").click();
+  console.log("PASS variant count and manual Run All");
   writeFileSync(root + "web-errors.json", JSON.stringify(errors, null, 2));
   await page.getByRole("button", { name: /^results/i }).click();
 

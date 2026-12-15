@@ -10,7 +10,7 @@ import { trackResultsFileLoaded, trackResultsFileSaved } from "@/lib/analytics";
 type ResultsContextType = {
   favorites: number[];
   toggleFavorite: (id: number) => void;
-  matchUpload: (data: Map<string,string>) => void;
+  matchUpload: (data: Map<string,string>, commit: () => void) => void;
   reflections: string;
   openStory: (mode: "first" | "book") => void;
   savedResults: SavedResult[];
@@ -73,9 +73,8 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Sync state array with database for React rendering
-  const syncFromDatabase = async (savedReflections = "") => {
+  const syncFromDatabase = async () => {
     const results = await resultsDB.getAllResults();
-    setReflections(savedReflections);
     setSavedResults(results);
     setResultsVersion(v => v + 1); // Increment version for efficient change detection
   };
@@ -125,10 +124,11 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
 
   // Replaces in-memory results, used by file load and by the on-device vault
   const restoreResults = async (results: SavedResult[], savedReflections = "", savedFavorites: number[] = []) => {
-    await resultsDB.clear();
-    await resultsDB.insertResultsBatch(results);
+    await resultsDB.insertResultsBatch(results, true);
     if (results.length > 0) markResultsSessionStarted();
-    await syncFromDatabase(savedReflections);
+    await syncFromDatabase();
+    setReflections(savedReflections);
+    setStory(null);
     setFavorites(savedFavorites);
 
     if (onResultsLoaded) {
@@ -137,7 +137,7 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   };
 
   // Only an explicit file upload starts matching. Unlocking a vault restores its own results.
-  const matchUpload = async (data: Map<string,string>) => {
+  const matchUpload = async (data: Map<string,string>, commit: () => void) => {
     const controller = new AbortController();
     const cancel = () => {
       controller.abort();
@@ -145,7 +145,6 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
     };
     setMatching({ cancel, message: "Opening the research catalog…" });
     try {
-      await clearResults();
       const { runAllAnalysisIndexed } = await import("@/lib/run-all-indexed");
       const matches = await runAllAnalysisIndexed(data, progress => {
         if (controller.signal.aborted) return;
@@ -160,11 +159,12 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
       }
       setMatching({ message: "Preparing your discoveries…" });
       await restoreResults(matches);
+      commit();
       setMatching(null);
       setStory("first");
     } catch {
       if (controller.signal.aborted) return;
-      setMatching({ message: "Matching couldn’t finish. Your file is loaded. Use Run All to try again.", done: true });
+      setMatching({ message: "Matching couldn’t finish. Please upload the file again.", done: true });
     }
   };
 
@@ -239,8 +239,8 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
     }}>
       {children}
       {matching && <MatchProgress {...matching} close={() => setMatching(null)} />}
-      {savedResults.length > 0 && (
-        <StoryReader key={resultsVersion} mode={story} results={savedResults} close={() => setStory(null)}
+      {story && savedResults.length > 0 && (
+        <StoryReader mode={story} results={savedResults} close={() => setStory(null)}
           reflections={reflections} saveReflections={setReflections} />
       )}
     </ResultsContext.Provider>

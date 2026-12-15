@@ -53,8 +53,14 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         else { await clear() }
     }
 
-    func ordinal(_ date:Date) -> Int {
-        Calendar.current.ordinality(of:.day,in:.era,for:date) ?? 0
+    func epochDay(_ date:Date) -> Int {
+        let calendar=Calendar(identifier:.gregorian)
+        let epoch=calendar.date(from:DateComponents(year:1970,month:1,day:1))!
+        return calendar.dateComponents([.day],from:epoch,to:calendar.startOfDay(for:date)).day!
+    }
+
+    func weekStart(_ date:Date) -> Int {
+        epochDay(date) - Calendar(identifier:.gregorian).component(.weekday,from:date) + 1
     }
 
     func scheduledStudy(_ day:Int) -> Int? {
@@ -79,7 +85,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
         let calendar = Calendar.current
         guard let firstDay = calendar.nextDate(after:Date(),matching:DateComponents(hour:9,minute:0,second:0),matchingPolicy:.nextTime) else { return }
-        let firstOrdinal = ordinal(firstDay)
+        let firstOrdinal = epochDay(firstDay)
         var identifiers: [String] = []
         for index in 0..<30 {
             guard let delivery = calendar.date(byAdding: .day, value: index, to: firstDay) else { continue }
@@ -109,7 +115,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         guard enabled, let queue=loadQueue(), !queue.isEmpty else{return false}
         let calendar=Calendar.current
         let tomorrow=calendar.date(byAdding:.day,value:1,to:Date()) ?? Date()
-        let firstPosition=calendar.ordinality(of:.day,in:.era,for:tomorrow) ?? 0
+        let firstPosition=epochDay(tomorrow)
         let position=(defaults.object(forKey:testPositionKey) == nil ? firstPosition : defaults.integer(forKey:testPositionKey)) % queue.count
         guard let studyId=queue[position]["studyId"] as? Int, let trait=queue[position]["traitName"] as? String else{return false}
         var settings=await center.notificationSettings()

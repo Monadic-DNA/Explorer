@@ -57,7 +57,7 @@ private fun printableStory(context:Context,book:JSONObject,coverName:String):Str
     val keys=book.getJSONArray("chapters").objects().map { it.getJSONArray("items").getJSONObject(0).getString("scene") } + "library"
     val art=JSONObject()
     for(key in keys.distinct()) {
-        context.resources.openRawResource(scenes.getValue(key)).use {
+        context.resources.openRawResource(scenes[key] ?: R.drawable.vault_story_lab).use {
             art.put(key,Base64.encodeToString(it.readBytes(),Base64.NO_WRAP))
         }
     }
@@ -104,7 +104,7 @@ private fun printableStory(context:Context,book:JSONObject,coverName:String):Str
     val scope=rememberCoroutineScope()
     var coverName by remember { mutableStateOf("") }
     var printing by remember {mutableStateOf(false)}
-    fun close(){if(model.busy) model.cancel();model.story=null}
+    fun close(){model.closeStory()}
     if(model.selectedStudy!=null) return
     Dialog(onDismissRequest={if(chapter>=0)chapter=-1 else close()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(color=ivory,contentColor=plum,modifier=Modifier.fillMaxSize()) {
@@ -128,7 +128,7 @@ private fun printableStory(context:Context,book:JSONObject,coverName:String):Str
                                 Surface(onClick={if(locked) account() else chapter=index},color=if(index%2==0) lilac else sage,
                                     shape=RoundedCornerShape(18.dp),enabled=!model.busy) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                        Image(painterResource(scenes.getValue(scene)),null,Modifier.width(72.dp).height(46.dp))
+                                        Image(painterResource(scenes[scene] ?: R.drawable.vault_story_lab),null,Modifier.width(72.dp).height(46.dp))
                                         Text(c.getString("title"),Modifier.weight(1f).padding(horizontal=8.dp),fontFamily=Garamond,fontSize=22.sp)
                                         Text(if(locked) "Premium" else "→",style=MaterialTheme.typography.labelLarge)
                                     }

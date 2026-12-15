@@ -160,6 +160,29 @@ impl Server {
 }
 
 #[test]
+fn sync_does_not_replace_a_genome_with_private_notes() {
+    let local = temp("sync-private");
+    let remote = temp("sync-new");
+    let a = open(&local, 1);
+    let b = open(&remote, 2);
+    ok(store_import_genotype(a, DNA.as_bytes().to_vec(), "a.txt".into()));
+    run_all(a, &catalog_file(&local, "v1"));
+    call("store_trait_note",json!({"store":a,"studyId":1,"body":"Keep me"})).unwrap();
+    let enabled = call("store_sync_enable",json!({"store":a})).unwrap();
+    call("store_sync_enable",json!({"store":b,"syncKey":enabled["syncKey"]})).unwrap();
+    ok(store_import_genotype(b, OTHER_DNA.as_bytes().to_vec(), "b.txt".into()));
+    let mut server = Server::default();
+    server.sync(b, "v1");
+    let (revision, ciphertext) = &server.records["genotype"];
+    let error = call("store_sync_apply",json!({"store":a,"record":"genotype","revision":revision,
+        "ciphertext":ciphertext,"catalogVersion":"v1"})).unwrap_err();
+    assert!(error.contains("Sync paused"));
+    assert_eq!(call("store_trait_note",json!({"store":a,"studyId":1})).unwrap(),"Keep me");
+    store_close(a);
+    store_close(b);
+}
+
+#[test]
 fn a_new_device_fills_in_from_sync_and_edits_merge() {
     let (one, two) = (temp("sync-one"), temp("sync-two"));
     let catalog = catalog_file(&one, "v1");
@@ -315,6 +338,10 @@ fn daily_discovery_tracks_the_notification_and_filters_saved_topics() {
     assert!(call("store_favorite",json!({"store":store,"studyId":999,"save":true})).is_err());
     call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
     call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
+    let rebuilt = json!({"store":store,"day":8,"todayId":3});
+    assert_eq!(call("store_daily_discovery",rebuilt.clone()).unwrap()["studyId"],1);
+    let queue = call("store_notification_candidates",rebuilt).unwrap();
+    assert_eq!(queue[8 % queue.as_array().unwrap().len()]["studyId"],1);
     let journal=call("store_results_page",json!({"store":store,"topic":"Journal"})).unwrap();
     assert_eq!(ids(&journal),vec![1,1,3]);
     assert_eq!(journal["rows"][0]["journalDay"],8);
@@ -403,6 +430,9 @@ fn interests_mix_topics_and_notes_stay_out_of_results() {
     assert_eq!(call("store_daily_discovery",json!({"store":store,"day":1})).unwrap()["studyId"],1);
     call("store_trait_note",json!({"store":store,"studyId":1,"body":"Private memory"})).unwrap();
     assert_eq!(ids(&page("Notes")),vec![1]);
+    let previews = call("store_results_page",json!({"store":store,"topic":"Notes","includeNotePreviews":true})).unwrap();
+    assert_eq!(previews["notePreviews"]["1"],"Private memory");
+    assert!(!previews["rows"].to_string().contains("Private memory"));
     for topic in ["Notes","Journal","Weekly digest",""] { assert!(!page(topic).to_string().contains("Private memory")); }
     store_close(store);
     let reopened=open(&dir,8);
@@ -441,7 +471,7 @@ fn illustrated_story_is_grounded_private_and_repeatable() {
     let prompt=call("story_prompt",book.clone()).unwrap().to_string();
     for private in ["PRIVATE","GCST","genotype","rs1","riskAllele"] {assert!(!prompt.contains(private));}
     let save=|response:Value|call("store_story_save",json!({"store":store,"key":book["key"],"response":response.to_string()}));
-    let mut response=chapters.iter().enumerate().map(|(i,_)|json!({"chapter":i,"opening":"Picture a quiet morning.","question":"When do you feel rested?"})).collect::<Vec<_>>();
+    let mut response=chapters.iter().enumerate().map(|(i,_)|json!({"chapter":i,"opening":"Picture a brisk morning.","question":"When do you feel rested?"})).collect::<Vec<_>>();
     let new=save(json!(response)).unwrap();
     assert!(new["enhanced"]==true);
     response[0]["opening"]=json!("Your risk is high.");

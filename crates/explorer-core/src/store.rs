@@ -183,6 +183,12 @@ fn rows(conn: &Connection, query: &str, args: impl rusqlite::Params) -> Result<V
 fn all_rows(conn: &Connection) -> Result<Vec<Value>, String> { rows(conn, "SELECT row FROM results ORDER BY study_id", []) }
 
 /// A small rotating notification queue. Hosts persist only these IDs and trait names outside the vault.
+fn today_id(conn: &Connection, input: &Value) -> Result<Option<i64>, String> {
+    let query = format!("SELECT s.id FROM journal s JOIN results ON {SAVED_MATCH} WHERE s.day=?1");
+    let saved = conn.query_row(&query, [input["day"].as_i64()], |r| r.get(0)).optional().map_err(sql)?;
+    Ok(saved.or_else(|| input["todayId"].as_i64()))
+}
+
 fn notification_candidates(conn: &Connection, input: &Value) -> Result<Value, String> {
     let preference = interest_filter(conn)?;
     let candidates = "SELECT study_id, trait FROM (
@@ -207,7 +213,7 @@ fn notification_candidates(conn: &Connection, input: &Value) -> Result<Value, St
     }))).map_err(sql)?;
     let mut queue = rows.collect::<Result<Vec<_>, _>>().map_err(sql)?;
     // Refreshing on unlock must preserve the match already scheduled for today.
-    if let (Some(id), Some(day)) = (input["todayId"].as_i64(), input["day"].as_u64()) {
+    if let (Some(id), Some(day)) = (today_id(conn, input)?, input["day"].as_u64()) {
         if !queue.is_empty() {
             let index = day as usize % queue.len();
             let current = conn.query_row(
@@ -255,7 +261,7 @@ fn analyze(store: &mut Store, input: &Value) -> Result<Value, String> {
 }
 
 fn daily_discovery(conn: &Connection, input: &Value) -> Result<Value, String> {
-    let id = input["todayId"].as_i64().unwrap_or(-1);
+    let id = today_id(conn, input)?.unwrap_or(-1);
     let day = input["day"].as_i64().unwrap_or(0);
     let mut discovery = rows(conn, "SELECT row FROM results WHERE study_id=?1", [id])?.pop();
     if discovery.is_none() {
@@ -419,7 +425,19 @@ fn page(store: &Store, input: &Value) -> Result<Value, String> {
     };
     let total: i64 = store.conn.query_row(&format!("SELECT count(*) FROM {source} WHERE {condition}"), params![filter, direction], |r| r.get(0)).map_err(sql)?;
     let page = rows(&store.conn, &format!("SELECT {fields} FROM {source} WHERE {condition} ORDER BY {order} LIMIT ?3 OFFSET ?4"), params![filter, direction, limit, offset])?;
-    Ok(json!({"total":total,"count":result_count(&store.conn)?,"rows":page}))
+    let mut result = json!({"total":total,"count":result_count(&store.conn)?,"rows":page});
+    // Keep private text out of the result objects used by reports and AI.
+    if input["topic"] == "Notes" && input["includeNotePreviews"] == true {
+        let query = format!("SELECT s.id, s.body FROM {source} WHERE {condition} ORDER BY {order} LIMIT ?3 OFFSET ?4");
+        let mut statement = store.conn.prepare(&query).map_err(sql)?;
+        let mut notes = json!({});
+        let mut cursor = statement.query(params![filter, direction, limit, offset]).map_err(sql)?;
+        while let Some(row) = cursor.next().map_err(sql)? {
+            notes[row.get::<_, i64>(0).map_err(sql)?.to_string()] = json!(row.get::<_, String>(1).map_err(sql)?);
+        }
+        result["notePreviews"] = notes;
+    }
+    Ok(result)
 }
 
 /// Overview report groups, streamed in the same order and grouping as `reports::partition`.

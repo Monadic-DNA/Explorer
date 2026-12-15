@@ -106,23 +106,35 @@ class DiscoveryHomeTest {
             "effectSize" to "0.12","gwasId" to "GCST1234","pValue" to "1e-9","userGenotype" to "SECRET")
         val caption=Core.call("discovery_caption",json("traitName" to name)) as String
         ui.runOnIdle { ui.activity.setContent { VaultTheme { DiscoveryShare(result,false) } } }
+        fun awaitPreview(text:String) {
+            ui.waitUntil(5000) {
+                ui.onAllNodesWithContentDescription(text,substring=true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
         ui.onNodeWithText("Share discovery card").performClick()
+        awaitPreview(caption)
         ui.onNodeWithContentDescription(caption).assertIsDisplayed()
         ui.onNodeWithContentDescription("PRIVATE",substring=true).assertDoesNotExist()
         ui.onNodeWithText("Share image").assertIsNotEnabled()
         ui.onNodeWithText("Include my trait and personal finding").performScrollTo().performClick()
+        awaitPreview(name)
         ui.onNodeWithContentDescription(name,substring=true).assertExists()
         ui.onNodeWithText("The science").performScrollTo().performClick()
         ui.onNodeWithContentDescription(name,substring=true).assertDoesNotExist()
         ui.onNodeWithText("Include my trait, finding and study details").performScrollTo().performClick()
+        awaitPreview("GCST1234")
         ui.onNodeWithContentDescription("GCST1234",substring=true).assertExists()
         ui.onNodeWithContentDescription("SECRET",substring=true).assertDoesNotExist()
         ui.onNodeWithText("Berry").performScrollTo().performClick()
         ui.onNodeWithText("Add QR code for monadicdna.com").performScrollTo().performClick()
         ui.onNodeWithText("Just for fun").performScrollTo().performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodes(hasText("Share image") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithText("Share image").assertIsEnabled()
         ui.onNodeWithText("Cancel").performScrollTo().performClick()
         ui.onNodeWithText("Share discovery card").performClick()
+        awaitPreview(caption)
         ui.onNodeWithContentDescription(caption).assertExists()
         for((format,theme) in listOf("Just for fun" to "Plum","My discovery" to "Forest","The science" to "Berry")) {
             val card=Core.obj("discovery_card",json("result" to result.put("traitName","Coffee intake"),"format" to format,"consent" to true))
