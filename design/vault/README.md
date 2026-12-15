@@ -21,8 +21,8 @@ The optional QR code contains only the public website URL. Run `qrencode -t SVG 
 
 The shared core builds the card text from a limited set of fields. Just for fun uses a playful caption and can include the exact trait name on request. My discovery and The science require consent to include a personal finding. Switching formats or reopening the preview clears that consent. The science adds the evidence label and available study statistics. The QR code never includes those details.
 
-### Adorable Nucleotide concept
+### Adorable Nucleotide
 
-Run `python3 scripts/draw-nucleotide.py` from the repository root to reproduce [the waving nucleotide](concepts/adorable-nucleotide.svg). The generator uses the Python standard library to construct the character, orbit, stars and foliage from SVG paths and ellipses. AI assisted in writing the drawing code. The generator uses no image model, external artwork or network access.
+Run `python3 scripts/draw-nucleotide.py` from the repository root to reproduce [the waving nucleotide](../../public/vault/nucleotide.svg). The generator uses the Python standard library to construct the character, orbit, stars and foliage from SVG paths and ellipses. AI assisted in writing the drawing code. The generator uses no image model, external artwork or network access.
 
-Home and the matching screen use the waving design. Android and iOS use the same character with day and night poses, seasonal accessories and props. To reproduce the 1600-pixel preview, run `inkscape design/vault/concepts/adorable-nucleotide.svg -w 1600 -o /tmp/adorable-nucleotide.png`.
+Home and the matching screen use the waving design. Android and iOS use the same character with day and night poses, seasonal accessories and props. To reproduce the 1600-pixel preview, run `inkscape public/vault/nucleotide.svg -w 1600 -o /tmp/adorable-nucleotide.png`.

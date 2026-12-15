@@ -184,9 +184,6 @@ def render() -> str:
 
 
 if __name__ == "__main__":
-    output = (
-        Path(__file__).resolve().parents[1]
-        / "design/vault/concepts/adorable-nucleotide.svg"
-    )
+    output = Path(__file__).resolve().parents[1] / "public/vault/nucleotide.svg"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(render(), encoding="utf-8")

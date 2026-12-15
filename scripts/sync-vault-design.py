@@ -59,7 +59,16 @@ shutil.copyfile(SOURCE / 'app-icon.png', ANDROID / 'drawable-nodpi' / 'vault_app
 
 web = ROOT / 'public/vault'
 web.mkdir(parents=True, exist_ok=True)
-for source in [SOURCE / 'art/brand-mark.svg', SOURCE / 'art/wordmark.svg', *(SOURCE / 'fonts').glob('*')]:
-    if source.is_file():
-        shutil.copyfile(source, web / source.name)
+web_assets = (
+    "art/brand-mark.svg",
+    "art/wordmark.svg",
+    "fonts/EBGaramond-Medium.ttf",
+    "fonts/SpaceGrotesk-Regular.ttf",
+    "fonts/SpaceGrotesk-Bold.ttf",
+    "fonts/ebgaramond-OFL.txt",
+    "fonts/spacegrotesk-OFL.txt",
+)
+for asset in web_assets:
+    source = SOURCE / asset
+    shutil.copyfile(source, web / source.name)
 subprocess.run([sys.executable, str(ROOT / "scripts/draw-story.py"), "--web"], check=True)
