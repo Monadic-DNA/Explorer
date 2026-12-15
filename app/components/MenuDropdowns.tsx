@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useResults } from "./ResultsContext";
 import { useEffect, useRef } from "react";
 import { FileIcon, SaveIcon, TrashIcon, MessageIcon, ClockIcon } from "./Icons";
 
@@ -129,6 +131,7 @@ export function ResultsDropdown({
   onClearResults: () => void;
   isLoadingFile: boolean;
 }) {
+  const { favorites } = useResults();
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -150,6 +153,9 @@ export function ResultsDropdown({
     <div ref={dropdownRef} className="menu-dropdown results-dropdown">
       <div className="dropdown-content">
         <h3>Results</h3>
+        {favorites.length > 0 && (
+          <Link href="/explore#favorites" onClick={onClose}>♥ My Favorites ({favorites.length})</Link>
+        )}
 
         {savedResults.length > 0 && (
           <p className="stat-display">

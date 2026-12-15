@@ -414,8 +414,9 @@ export default function MenuBar() {
       <div className="menu-bar">
       <div className="menu-left">
         <h1 className="app-title">
-          <Link href="/" style={{ textDecoration: "none", color: "inherit" }}>
-            Monadic DNA Explorer
+          <Link href="/" className="explorer-brand" aria-label="Monadic DNA Explorer">
+            <span className="brand-mark" aria-hidden="true" />
+            <span className="brand-name">Explorer</span>
           </Link>
         </h1>
         <span className="app-subtitle">Explore thousands of genetic traits from the GWAS Catalog, plug in your own DNA</span>

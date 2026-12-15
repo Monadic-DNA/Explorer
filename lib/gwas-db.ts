@@ -63,14 +63,15 @@ export class GWASDatabase {
 
   async downloadAndStore(
     url: string,
-    onProgress?: (progress: { loaded: number; total: number; phase: string }) => void
+    onProgress?: (progress: { loaded: number; total: number; phase: string }) => void,
+    signal?: AbortSignal
   ): Promise<void> {
     if (!this.db) await this.open();
 
     // Download compressed file
     onProgress?.({ loaded: 0, total: 100, phase: 'downloading' });
 
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`Failed to download: ${response.statusText}`);
 
     const contentLength = parseInt(response.headers.get('content-length') || '0');
@@ -199,6 +200,7 @@ export class GWASDatabase {
     let leftover = new Uint8Array(0);
 
     while (position < decompressed.length) {
+      signal?.throwIfAborted();
       const chunkEnd = Math.min(position + chunkSize, decompressed.length);
       const chunk = decompressed.slice(position, chunkEnd);
 

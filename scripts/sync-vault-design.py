@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate native resources from the checked-in Vault design sources (requires Inkscape)."""
+"""Generate web and native resources from the checked-in Vault design sources (requires Inkscape)."""
 import json
 from pathlib import Path
 import shutil
@@ -55,3 +55,9 @@ icon.mkdir(exist_ok=True)
 shutil.copyfile(SOURCE / 'app-icon.png', icon / 'AppIcon.png')
 (icon / 'Contents.json').write_text(json.dumps({'images': [{'filename': 'AppIcon.png', 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2)+'\n')
 shutil.copyfile(SOURCE / 'app-icon.png', ANDROID / 'drawable-nodpi' / 'vault_app_icon.png')
+
+web = ROOT / 'public/vault'
+web.mkdir(parents=True, exist_ok=True)
+for source in [SOURCE / 'art/brand-mark.svg', SOURCE / 'art/wordmark.svg', *(SOURCE / 'art').glob('story-*.svg'), *(SOURCE / 'fonts').glob('*')]:
+    if source.is_file():
+        shutil.copyfile(source, web / source.name)

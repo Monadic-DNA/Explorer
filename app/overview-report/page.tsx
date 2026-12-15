@@ -1,5 +1,6 @@
 "use client";
 
+import StoryLinks from "../components/StoryLinks";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import MenuBar from "../components/MenuBar";
@@ -10,7 +11,7 @@ import OverviewReportModal from "../components/OverviewReportModal";
 import HealthReportModal from "../components/HealthReportModal";
 import HealthspanReportModal from "../components/HealthspanReportModal";
 import TopTraitsReportModal from "../components/TopTraitsReportModal";
-import { OverviewReportIcon } from "../components/Icons";
+import Image from "next/image";
 import { useAuth } from "../components/AuthProvider";
 import { getAuthToken } from "@dynamic-labs/sdk-react-core";
 import { ReplyCorpConnectOffer, reportReplyCorpPurchase } from "../components/ReplyCorpConnect";
@@ -272,6 +273,7 @@ export default function OverviewReportPage() {
           <button className="tour-help-button" type="button" onClick={() => setTourOpen(true)} title="Show tour" aria-label="Show tour">?</button>
         </div>
         <PremiumPaywall>{null}</PremiumPaywall>
+        {savedResults.length > 0 && <StoryLinks />}
 
         {purchaseMessage && (
           <div className="subscribe-notice" style={{ margin: '0 1rem 1rem' }}>
@@ -294,9 +296,7 @@ export default function OverviewReportPage() {
 
           {/* Health Insights Report */}
           <div className="overview-report-panel">
-            <div className="overview-report-icon" style={{ fontSize: '2.5rem', lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56 }}>
-              🧬
-            </div>
+            <Image unoptimized className="report-owl" src="/vault/story-heart.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Health Insights Report
@@ -322,9 +322,7 @@ export default function OverviewReportPage() {
 
           {/* Healthspan Report */}
           <div className="overview-report-panel" style={{ marginTop: '1rem' }}>
-            <div className="overview-report-icon" style={{ fontSize: '2.5rem', lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56 }}>
-              📊
-            </div>
+            <Image unoptimized className="report-owl" src="/vault/story-tree.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Healthspan Report
@@ -340,9 +338,7 @@ export default function OverviewReportPage() {
 
           {/* Top Traits Report */}
           <div className="overview-report-panel" style={{ marginTop: '1rem' }}>
-            <div className="overview-report-icon" style={{ fontSize: '2.5rem', lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56 }}>
-              🏆
-            </div>
+            <Image unoptimized className="report-owl" src="/vault/story-mountain.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Top Traits Report
@@ -358,9 +354,7 @@ export default function OverviewReportPage() {
 
           {/* Comprehensive Overview Report (experimental, at bottom) */}
           <div className="overview-report-panel" style={{ marginTop: '2rem', opacity: 0.85 }}>
-            <div className="overview-report-icon">
-              <OverviewReportIcon size={56} />
-            </div>
+            <Image unoptimized className="report-owl" src="/vault/story-lab.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Comprehensive Overview Report

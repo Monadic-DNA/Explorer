@@ -30,10 +30,10 @@ export default function VaultUnlockModal() {
       const snapshot = saved.genotype ? deserializeGenotype(saved.genotype) : null;
       if (snapshot) restoreGenotype(snapshot);
 
-      const results = saved.results ? deserializeResults(saved.results) : [];
-      if (results.length > 0) await restoreResults(results);
+      const { results, reflections, favorites } = saved.results ? deserializeResults(saved.results) : { results: [], reflections: "", favorites: [] };
+      if (results.length > 0) await restoreResults(results, reflections, favorites);
 
-      vault.setSavedFingerprint(dataFingerprint(snapshot?.fileHash ?? null, results));
+      vault.setSavedFingerprint(dataFingerprint(snapshot?.fileHash ?? null, results, reflections, favorites));
     };
 
     restore().catch((err) => console.error("[Vault] Restore failed:", err));

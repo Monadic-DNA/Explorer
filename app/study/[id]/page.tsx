@@ -1,3 +1,5 @@
+import Image from "next/image";
+import { coreCall } from "@/lib/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import MenuBar from "../../components/MenuBar";
@@ -77,10 +79,10 @@ export default async function StudyDetailPage({ params }: { params: Promise<{ id
 
         {/* Study Header */}
         <section className="study-header-card">
+          <Image className="study-owl" unoptimized width={200} height={120} alt=""
+            src={`/vault/story-${coreCall<string>("story_scene", { name: trait })}.svg`} />
           <div style={{ marginBottom: "0.75rem" }}>
-            <span style={{ display: "inline-block", fontSize: "1.1rem", fontWeight: 700, color: "#667eea", background: "rgba(102,126,234,0.1)", border: "1px solid rgba(102,126,234,0.25)", borderRadius: "6px", padding: "0.3rem 0.8rem", letterSpacing: "0.01em" }}>
-              {trait}
-            </span>
+            <span className="study-trait-label">{trait}</span>
           </div>
           <h1 className="study-header-title">{study.study || "Untitled Study"}</h1>
 

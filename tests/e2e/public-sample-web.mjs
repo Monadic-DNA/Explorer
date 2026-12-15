@@ -52,47 +52,30 @@ try {
     });
     db.close();
   }, studies);
+  // The theme control appears when the menu is hydrated and ready for clicks.
+  await page.locator('[data-tour="theme-button"]').waitFor();
   await page.getByRole("button", { name: /my data/i }).click();
   console.log("Uploading public sample");
   const start = Date.now();
   await page
     .locator("input[type=file]")
     .setInputFiles(root + "23andme-public.txt");
-  await page
-    .getByText("929,696 variants loaded", { exact: false })
-    .first()
-    .waitFor({ timeout: 120000 });
-  console.log(
-    "PASS actual Web upload:",
-    expected.parsedVariants,
-    "variants in",
-    Date.now() - start,
-    "ms",
-  );
-  await page.screenshot({ path: root + "web-uploaded.png", fullPage: true });
-  await page.mouse.click(1350, 950);
-  await page.locator(".my-data-dropdown").waitFor({ state: "hidden" });
-  console.log(
-    "RUN buttons",
-    await page.getByRole("button", { name: /run all/i }).count(),
-  );
-  await page.getByRole("button", { name: /run all/i }).click();
-  await page.locator(".disclaimer-text").evaluate((e) => {
-    e.scrollTop = e.scrollHeight;
-    e.dispatchEvent(new Event("scroll", { bubbles: true }));
-  });
-  const analysisStart=Date.now();
-  await page.getByRole("button", { name: /I Understand/ }).click();
-  await page
-    .getByRole("heading", { name: "Analysis Complete!", exact: true })
-    .waitFor();
-
-  assert.ok(analysisWorkers>=1,"Chromium Run All must execute background workers");
-  assert.equal(workerFallbacks.length,0,"Background workers must successfully run Rust");
-  console.log(`PASS Run All: ${studies.length} studies, ${expected.matches} matches in ${Date.now()-analysisStart} ms using ${analysisWorkers} workers`);
-  await page.screenshot({ path: root + "web-runall.png", fullPage: true });
+  const intro = page.getByRole("dialog", { name: "My DNA Story" });
+  await intro.locator(".story-first").waitFor({timeout:120000});
+  assert.ok(analysisWorkers >= 1);
+  assert.equal(workerFallbacks.length, 0);
+  console.log(`PASS upload and automatic matching in ${Date.now()-start} ms with ${analysisWorkers} workers`);
+  await intro.getByRole("button", {name:/Add to Favorites/}).click();
+  const favoriteName = await intro.locator("h2").innerText();
+  const password = "public sample test only";
+  await intro.locator(".story-save").click();
+  await page.getByRole("heading", { name: "Save on This Device" }).waitFor();
+  await page.getByLabel("Passphrase", { exact: true }).fill(password);
+  await page.getByLabel("Confirm Passphrase", { exact: true }).fill(password);
+  await page.locator(".modal-dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await intro.locator(".story-save").getByText("Saved", { exact: true }).waitFor();
+  await intro.getByRole("button", {name:/Skip/}).click();
   writeFileSync(root + "web-errors.json", JSON.stringify(errors, null, 2));
-  await page.getByRole("button", { name: "Close", exact: true }).last().click();
   await page.getByRole("button", { name: /^results/i }).click();
 
   await page.screenshot({ path: root + "web-results.png", fullPage: true });
@@ -136,18 +119,13 @@ try {
       " exported Web scores, genotypes, SNPs, effect types and directions match independent Python reference",
   );
   console.log("PASS web exported results", root + "web-results.tsv");
-  const password = "public sample test only";
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("heading", { name: "Save on This Device" }).waitFor();
-  await page.getByLabel("Passphrase", { exact: true }).fill(password);
-  await page.getByLabel("Confirm Passphrase", { exact: true }).fill(password);
-  await page.locator(".modal-dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await page.locator('[data-tour="save-button"]').getByText("Saved", { exact: true }).waitFor();
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Welcome Back", exact: true }).waitFor();
   await page.getByPlaceholder("Enter passphrase", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Unlock", exact: true }).click();
   await page.getByRole("heading", { name: "Welcome Back", exact: true }).waitFor({ state: "hidden" });
+  await page.locator(".favorite-list summary").click();
+  assert.equal(await page.locator(".favorite-list a").first().innerText(), favoriteName);
   await page.getByRole("button", { name: /my data/i }).click();
   await page.getByText(`${expected.parsedVariants.toLocaleString("en-US")} variants loaded`, { exact: false }).first().waitFor();
   await page.mouse.click(1350, 950);

@@ -1,5 +1,6 @@
 "use client";
 
+import StoryLinks from "../components/StoryLinks";
 import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -165,12 +166,13 @@ export default function ExplorePage() {
         <div className="explore-page-header">
           <h1 className="explore-page-title">Explore Your DNA</h1>
           <p className="explore-page-subtitle">
-            Discover what your genome says about thousands of traits and conditions — all privately, in your browser.
+            Explore the research behind your matches privately in your browser.
           </p>
         </div>
 
         {hasResults ? (
           <>
+            <StoryLinks />
             {/* Stats bar */}
             <div className="explore-stats-bar">
               <div className="explore-stat">
@@ -281,11 +283,11 @@ export default function ExplorePage() {
             {/* Discovery card */}
             <div className="explore-discovery-card">
               <div className="explore-discovery-content">
-                <div className="explore-discovery-icon">🎲</div>
+                <div className="explore-discovery-icon" aria-hidden="true" />
                 <div>
                   <h2 className="explore-discovery-title">Discover a random result</h2>
                   <p className="explore-discovery-body">
-                    Jump to a study from your analyzed results. Each click surfaces a different genetic association — a great way to stumble on something surprising.
+                    Let the owl pick a study from your matches. You might find something unexpected.
                   </p>
                 </div>
               </div>

@@ -1,10 +1,9 @@
 //! The story contains only selected research findings. Genotypes and private
 //! annotations never enter the narrative prompt or printable edition.
-use crate::{
-    array, preview,
-    store::{interest_filter, meta, set_meta, sql},
-    text,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::store::{interest_filter, meta, set_meta, sql};
+use crate::{array, preview, text};
+#[cfg(not(target_arch = "wasm32"))]
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -163,70 +162,57 @@ fn context(name: &str) -> Option<&'static str> {
     })
 }
 
-pub fn plan(conn: &Connection) -> Result<Value, String> {
-    let preferred = interest_filter(conn)?.unwrap_or_else(|| "0".into());
-    // Scan all matched trait names using the case-insensitive trait index.
-    // Fetch the much larger saved JSON only for shortlisted representatives.
-    let mut stmt = conn
-        .prepare(&format!(
-            "SELECT trait,study_id,max(p_mlog),({preferred}) FROM results
-      WHERE trim(trait)<>'' AND lower(trait) NOT LIKE '%level%' GROUP BY trait COLLATE NOCASE"
-        ))
-        .map_err(sql)?;
-    let mut pools: Vec<Vec<_>> = (0..CHAPTERS.len()).map(|_| vec![]).collect();
-    let mut cursor = stmt.query([]).map_err(sql)?;
-    while let Some(row) = cursor.next().map_err(sql)? {
-        let name: String = row.get(0).map_err(sql)?;
-        let simple = key(&name);
-        if simple.is_empty()
-            || name.chars().count() > 88
-            || simple.contains(" x ")
-            || simple.contains("interaction")
-            || [
-                " cell",
-                "phecode",
-                "cd4",
-                "cd8",
-                "enzyme",
-                "serum ",
-                "plasma ",
-                "factor vii",
-                "desaturase",
-            ]
-            .iter()
-            .any(|word| name.to_lowercase().contains(word))
-        {
-            continue;
-        }
-        let (art, group) = scene(&name);
-        let id: i64 = row.get(1).map_err(sql)?;
-        let signal = row.get::<_, Option<f64>>(2).map_err(sql)?.unwrap_or(0.0);
-        let liked: bool = row.get(3).map_err(sql)?;
-        let accessible = matches!(
-            art,
-            "coffee" | "moon" | "music" | "taste" | "mirror" | "mountain" | "tree" | "garden"
-        );
-        let rank = if context(&simple).is_some() || simple == "coffee intake" {
-            35
-        } else {
-            0
-        } + (liked as i32) * 18
-            + (accessible as i32) * 20
-            + signal.clamp(0., 25.) as i32
-            - name.len() as i32 / 4;
-        pools[group].push((rank, id, simple, art));
+type Pools = [Vec<(i32, i64, String, &'static str)>; CHAPTERS.len()];
+fn consider(pools: &mut Pools, name: &str, id: i64, signal: f64, liked: bool) {
+    let simple = key(name);
+    if simple.is_empty()
+        || name.chars().count() > 88
+        || simple.contains(" x ")
+        || simple.contains("interaction")
+        || [
+            " cell",
+            "phecode",
+            "cd4",
+            "cd8",
+            "enzyme",
+            "serum ",
+            "plasma ",
+            "factor vii",
+            "desaturase",
+        ]
+        .iter()
+        .any(|word| name.to_lowercase().contains(word))
+    {
+        return;
     }
-    let mut lookup = conn
-        .prepare("SELECT row FROM results WHERE study_id=?1")
-        .map_err(sql)?;
+    let (art, group) = scene(name);
+    let accessible = matches!(
+        art,
+        "coffee" | "moon" | "music" | "taste" | "mirror" | "mountain" | "tree" | "garden"
+    );
+    let rank = if context(&simple).is_some() || simple == "coffee intake" {
+        35
+    } else {
+        0
+    } + (liked as i32) * 18
+        + (accessible as i32) * 20
+        + signal.clamp(0., 25.) as i32
+        - name.len() as i32 / 4;
+
+    pools[group].push((rank, id, simple, art));
+}
+
+fn assemble(
+    pools: Pools,
+    mut lookup: impl FnMut(i64) -> Result<Value, String>,
+) -> Result<Value, String> {
     let mut chapters = vec![];
     let mut seen = HashSet::new();
     for (group, mut choices) in pools.into_iter().enumerate() {
         choices.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut best = vec![];
         for (rank, id, simple, art) in choices.into_iter().take(40) {
-            let raw: String = lookup.query_row([id], |r| r.get(0)).map_err(sql)?;
-            let r: Value = serde_json::from_str(&raw).map_err(|_| "Invalid study result")?;
+            let r = lookup(id)?;
             if crate::quality::p_value(text(&r, "pValue")).is_some_and(|p| p > 5e-7) {
                 continue;
             }
@@ -300,6 +286,62 @@ pub fn plan(conn: &Connection) -> Result<Value, String> {
             }
         }
     }
+
+    Ok(json!({"first":first,"chapters":chapters,"enhanced":false}))
+}
+
+// Web sends one representative per trait, with no genotypes or profile data.
+pub fn web_plan(input: &Value) -> Result<Value, String> {
+    let mut pools = Pools::default();
+    let mut rows = std::collections::HashMap::new();
+    for row in array(input) {
+        let name = text(row, "traitName");
+        if name.to_lowercase().contains("level") {
+            continue;
+        }
+        let id = row["studyId"].as_i64().ok_or("Invalid study ID")?;
+        rows.insert(id, row);
+        consider(
+            &mut pools,
+            name,
+            id,
+            text(row, "pValueMlog").parse().unwrap_or(0.),
+            false,
+        );
+    }
+    assemble(pools, |id| Ok(rows[&id].clone()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn plan(conn: &Connection) -> Result<Value, String> {
+    let preferred = interest_filter(conn)?.unwrap_or_else(|| "0".into());
+    // Scan all matched trait names using the case-insensitive trait index.
+    // Fetch the much larger saved JSON only for shortlisted representatives.
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT trait,study_id,max(p_mlog),({preferred}) FROM results
+      WHERE trim(trait)<>'' AND lower(trait) NOT LIKE '%level%' GROUP BY trait COLLATE NOCASE"
+        ))
+        .map_err(sql)?;
+    let mut pools = Pools::default();
+    let mut cursor = stmt.query([]).map_err(sql)?;
+    while let Some(row) = cursor.next().map_err(sql)? {
+        consider(
+            &mut pools,
+            &row.get::<_, String>(0).map_err(sql)?,
+            row.get(1).map_err(sql)?,
+            row.get::<_, Option<f64>>(2).map_err(sql)?.unwrap_or(0.),
+            row.get(3).map_err(sql)?,
+        );
+    }
+    let mut lookup = conn
+        .prepare("SELECT row FROM results WHERE study_id=?1")
+        .map_err(sql)?;
+    let mut plan = assemble(pools, |id| {
+        let raw: String = lookup.query_row([id], |r| r.get(0)).map_err(sql)?;
+        serde_json::from_str(&raw).map_err(|_| "Invalid study result".into())
+    })?;
+    let chapters = &plan["chapters"];
     let hash = crate::crypto::file_hash(
         &json!([
             meta(conn, "fileHash")?,
@@ -308,7 +350,7 @@ pub fn plan(conn: &Connection) -> Result<Value, String> {
         ])
         .to_string(),
     );
-    let plan = json!({"key":hash,"first":first,"chapters":chapters,"enhanced":false});
+    plan["key"] = json!(hash);
     if let Some(saved) = meta(conn, "dna_story")? {
         if let Ok(book) = serde_json::from_str::<Value>(&saved) {
             if book["key"] == plan["key"] && book["enhanced"] == true {
@@ -330,13 +372,20 @@ pub fn prompt(book: &Value) -> Value {
         {"role":"user","content":json!(topics).to_string()}]})
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn save(conn: &Connection, input: &Value) -> Result<Value, String> {
     // AI may write reflections. All findings, directions and citations stay local and immutable.
-    let mut book: Value = serde_json::from_str(&meta(conn, "dna_story")?.unwrap_or_default())
+    let book: Value = serde_json::from_str(&meta(conn, "dna_story")?.unwrap_or_default())
         .map_err(|_| "Reopen My DNA Story.")?;
     if book["key"] != input["key"] {
         return Err("Your matches changed. Reopen My DNA Story.".into());
     }
+    let book = reflect(book, input)?;
+    set_meta(conn, "dna_story", &book.to_string())?;
+    Ok(book)
+}
+
+pub fn reflect(mut book: Value, input: &Value) -> Result<Value, String> {
     let raw = text(input, "response")
         .trim()
         .trim_start_matches("```json")
@@ -390,10 +439,10 @@ pub fn save(conn: &Connection, input: &Value) -> Result<Value, String> {
         return Err("Missing chapter reflections.".into());
     }
     book["enhanced"] = json!(true);
-    set_meta(conn, "dna_story", &book.to_string())?;
     Ok(book)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -402,6 +451,7 @@ fn escape(s: &str) -> String {
 }
 
 /// Hosts supply only bundled art. Treat all result fields and provider text as plain text.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn html(input: &Value) -> Value {
     let book = &input["book"];
     let mut out=String::from("<html><head><meta charset='utf-8'><style>body{font:16px/1.4 Georgia,serif;color:#28193d;margin:6%}h1{font-size:38px}h2{font-size:22px;margin-bottom:4px}small{color:#674e74}img{display:block;width:54%;margin:auto}section{page-break-before:always}article{break-inside:avoid}blockquote{padding:12px;background:#f2edf9}@media screen{body{margin:0;font:1.88vw/1.2 Georgia,serif}header,section{box-sizing:border-box;height:141.4vw;padding:6vw 7vw}h1{font-size:4.6vw;margin:1vw 0}h2{font-size:2.35vw;margin:1.2vw 0 .4vw}p{margin:1.2vw 0}img{width:32vw}header img{width:76vw}blockquote{margin:2vw 0;padding:1.6vw}}</style></head><body><header><small>MONADIC DNA</small><h1>My DNA Story</h1>");

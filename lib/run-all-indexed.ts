@@ -16,7 +16,8 @@ export type RunAllProgress = {
 export async function runAllAnalysisIndexed(
   genotypeData: Map<string, string>,
   onProgress: (progress: RunAllProgress) => void,
-  hasResult: (studyId: number) => boolean
+  hasResult: (studyId: number) => boolean,
+  signal?: AbortSignal
 ): Promise<SavedResult[]> {
   const startTime = Date.now();
 
@@ -37,7 +38,8 @@ export async function runAllAnalysisIndexed(
           matchingStudies: 0,
           matchCount: 0,
         });
-      }
+      },
+      signal
     );
   } else {
     console.log('Using cached GWAS catalog from IndexedDB');
@@ -82,6 +84,7 @@ export async function runAllAnalysisIndexed(
   let failure:unknown;
   try {
     for await(const batch of gwasDB.streamStudies(10000)) {
+      signal?.throwIfAborted();
       if(failure)throw failure;
       const candidates=batch.filter(study=>!hasResult(study.id));
       const position=index++;

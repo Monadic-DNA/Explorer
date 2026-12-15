@@ -5,7 +5,6 @@ mod analysis;
 mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 mod store;
-#[cfg(not(target_arch = "wasm32"))]
 mod story;
 #[cfg(not(target_arch = "wasm32"))]
 mod sync;
@@ -104,11 +103,11 @@ pub fn dispatch(operation: &str, input: Value) -> Result<Value, String> {
         "profile_schema" => Ok(reports::profile_schema()),
         "parse_profile" => reports::parse_profile(&input),
         "preview_category" => Ok(preview::classify(&input)),
-        #[cfg(not(target_arch = "wasm32"))]
+        "story_plan" => story::web_plan(&input),
+        "story_reflections" => story::reflect(input["book"].clone(), &input),
         "story_prompt" => Ok(story::prompt(&input)),
         #[cfg(not(target_arch = "wasm32"))]
         "story_html" => Ok(story::html(&input)),
-        #[cfg(not(target_arch = "wasm32"))]
         "story_scene" => Ok(json!(story::scene(text(&input,"name")).0)),
         "discovery_caption" => Ok(json!(preview::discovery_caption(text(&input, "traitName")))),
         "discovery_card" => Ok(preview::discovery_card(&input)),
