@@ -90,7 +90,7 @@ final class ExplorerAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
             let content = UNMutableNotificationContent()
             if weeklyEnabled && calendar.component(.weekday,from:delivery)==1 {
                 content.title = "Your Sunday digest is here"
-                content.body = "Open your owl’s envelope to explore this week’s discoveries."
+                content.body = "Open your weekly digest to explore this week’s discoveries."
                 content.userInfo = ["weekly":true]
             } else {
                 content.title = trait

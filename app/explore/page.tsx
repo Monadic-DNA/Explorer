@@ -287,7 +287,7 @@ export default function ExplorePage() {
                 <div>
                   <h2 className="explore-discovery-title">Discover a random result</h2>
                   <p className="explore-discovery-body">
-                    Let the owl pick a study from your matches. You might find something unexpected.
+                    Pick a study at random from your matches. You might find something unexpected.
                   </p>
                 </div>
               </div>

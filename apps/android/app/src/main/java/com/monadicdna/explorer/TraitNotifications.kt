@@ -167,7 +167,7 @@ class TraitNotificationReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, "daily-dna-insights")
             .setSmallIcon(R.drawable.vault_star)
             .setContentTitle(if(weekly) "Your Sunday digest is here" else trait)
-            .setContentText(if(weekly) "Open your owl’s envelope to explore this week’s discoveries." else "Tap to explore this DNA match.")
+            .setContentText(if(weekly) "Open your weekly digest to explore this week’s discoveries." else "Tap to explore this DNA match.")
             .apply { if(!weekly) setStyle(NotificationCompat.BigTextStyle().bigText("Explore your matched $trait finding in Explorer.")) }
             .setContentIntent(open)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

@@ -64,11 +64,11 @@ struct SectionCover: View {
             }
             Spacer(minLength:0)
             if art == "vault_dial_notes" {
-                CompanionOwl(holding:"pencil").frame(width:88)
-            } else if art == "vault_home_owl_letter" {
-                CompanionOwl(holding:"letter").frame(width:88)
+                NucleotideCompanion(holding:"pencil").frame(width:88)
+            } else if art == "vault_home_nucleotide_letter" {
+                NucleotideCompanion(holding:"letter").frame(width:88)
             } else if art == "vault_dial_journal" || art == "vault_dial_favorites" {
-                CompanionOwl(holding:art == "vault_dial_journal" ? "journal" : "favorites").frame(width:88)
+                NucleotideCompanion(holding:art == "vault_dial_journal" ? "journal" : "favorites").frame(width:88)
             } else {
                 Image(art.hasPrefix("vault_") ? art : "vault_dial_" + art).resizable().scaledToFit()
                     .frame(width:compact ? 66 : 96).accessibilityHidden(true)

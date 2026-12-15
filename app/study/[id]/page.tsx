@@ -79,7 +79,7 @@ export default async function StudyDetailPage({ params }: { params: Promise<{ id
 
         {/* Study Header */}
         <section className="study-header-card">
-          <Image className="study-owl" unoptimized width={200} height={120} alt=""
+          <Image className="study-mascot" unoptimized width={200} height={120} alt=""
             src={`/vault/story-${coreCall<string>("story_scene", { name: trait })}.svg`} />
           <div style={{ marginBottom: "0.75rem" }}>
             <span className="study-trait-label">{trait}</span>

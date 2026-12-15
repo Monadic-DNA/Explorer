@@ -841,7 +841,7 @@ struct ResultsView:View{
         Section{
             if !topic.isEmpty && store.dataUnlocked {
                 SectionCover(label:weekly ? "Sunday delivery" : journal || favorites || notes ? "My discoveries" : "Explore your traits",
-                             title:journal ? "Discovery Journal" : topic,art:weekly ? "vault_home_owl_letter" : collectionImage(topic),compact:true)
+                             title:journal ? "Discovery Journal" : topic,art:weekly ? "vault_home_nucleotide_letter" : collectionImage(topic),compact:true)
             } else {
                 if store.vaultExists && !store.dataUnlocked {
                     SectionCover(label:"Vault locked",title:"Your matches",art:"matches",compact:true)
@@ -868,7 +868,7 @@ struct ResultsView:View{
                     Picker("Sort by",selection:$sort){ForEach(["Catalog order","Effect size","P-value"],id:\.self){Text($0)}}
                 }
                 if total == 0 && filter.isEmpty && direction=="All" && !topic.isEmpty {
-                    if !notes && !weekly && !favorites && !journal { CompanionOwl().frame(height:92).frame(maxWidth:.infinity) }
+                    if !notes && !weekly && !favorites && !journal { NucleotideCompanion().frame(height:92).frame(maxWidth:.infinity) }
                     Text(notes ? "Open a matched trait and tap Add a note to keep your thoughts here." :
                          weekly ? "No eligible discoveries this week. You can still explore all your saved matches." :
                          journal ? "Visit Home to add your daily discovery to this journal." :

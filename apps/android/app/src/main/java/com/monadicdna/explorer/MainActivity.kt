@@ -503,7 +503,7 @@ private fun reportedEffectLabel(record:JSONObject):String{
                 }
             }
             if(total==0 && filter.isBlank() && direction=="All" && art!=null) {
-                if(!notes && !weekly && !favorites && !journal) CompanionOwl(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
+                if(!notes && !weekly && !favorites && !journal) NucleotideCompanion(Modifier.size(92.dp).align(Alignment.CenterHorizontally))
                 Text(when {
                     notes -> "Open a matched trait and tap Add a note to keep your thoughts here."
                     weekly -> "No eligible discoveries this week. You can still explore all your saved matches."

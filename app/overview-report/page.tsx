@@ -296,7 +296,7 @@ export default function OverviewReportPage() {
 
           {/* Health Insights Report */}
           <div className="overview-report-panel">
-            <Image unoptimized className="report-owl" src="/vault/story-heart.svg" alt="" width={120} height={72} />
+            <Image unoptimized className="report-mascot" src="/vault/story-heart.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Health Insights Report
@@ -322,7 +322,7 @@ export default function OverviewReportPage() {
 
           {/* Healthspan Report */}
           <div className="overview-report-panel" style={{ marginTop: '1rem' }}>
-            <Image unoptimized className="report-owl" src="/vault/story-tree.svg" alt="" width={120} height={72} />
+            <Image unoptimized className="report-mascot" src="/vault/story-tree.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Healthspan Report
@@ -338,7 +338,7 @@ export default function OverviewReportPage() {
 
           {/* Top Traits Report */}
           <div className="overview-report-panel" style={{ marginTop: '1rem' }}>
-            <Image unoptimized className="report-owl" src="/vault/story-mountain.svg" alt="" width={120} height={72} />
+            <Image unoptimized className="report-mascot" src="/vault/story-mountain.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Top Traits Report
@@ -354,7 +354,7 @@ export default function OverviewReportPage() {
 
           {/* Comprehensive Overview Report (experimental, at bottom) */}
           <div className="overview-report-panel" style={{ marginTop: '2rem', opacity: 0.85 }}>
-            <Image unoptimized className="report-owl" src="/vault/story-lab.svg" alt="" width={120} height={72} />
+            <Image unoptimized className="report-mascot" src="/vault/story-lab.svg" alt="" width={120} height={72} />
             <div className="overview-report-copy">
               <h3>
                 Comprehensive Overview Report

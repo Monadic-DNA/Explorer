@@ -11,7 +11,7 @@ export default function MatchProgress({ message, done, close, cancel }: { messag
   }, []);
   return <dialog className="story-reader matching" ref={ref} aria-label="Matching your DNA"
     onCancel={event => { event.preventDefault(); if (done) close(); else cancel?.(); }}>
-    <div className="home-owl" />
+    <div className="home-mascot" />
     <h2>Your discoveries</h2>
     <p role="status">{message}</p>
     {done ? <button className="story-primary" onClick={close}>Close</button> : <progress aria-label="Matching" />}

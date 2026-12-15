@@ -7,7 +7,7 @@ func collectionImage(_ topic:String) -> String {
     return prefix + topic.lowercased()
 }
 
-struct CompanionOwl: View {
+struct NucleotideCompanion: View {
     var holding:String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var blinking = false
@@ -20,10 +20,11 @@ struct CompanionOwl: View {
             let season = ["winter","spring","summer","autumn"][(month % 12)/3]
             let awake = (5..<18).contains(hour)
             let pose = !awake ? "" : blinking && !reduced ? "_blink" : hour < 12 ? "_morning" : "_afternoon"
-            Image("vault_home_owl" + pose).resizable().scaledToFit()
+            Image("vault_home_nucleotide" + pose).resizable().scaledToFit()
                 .overlay {
-                    Image("vault_home_owl_" + season).resizable().scaledToFit()
-                    if let holding { Image("vault_home_owl_" + holding).resizable().scaledToFit() }
+                    Image("vault_home_nucleotide_" + season).resizable().scaledToFit()
+                    let hands = holding ?? (awake ? "wave" : "rest")
+                    Image("vault_home_nucleotide_" + hands).resizable().scaledToFit()
                 }
                 .accessibilityHidden(true)
                 .offset(y:floating && !reduced ? -3 : 0)
@@ -103,7 +104,7 @@ struct DiscoveryHome: View {
         collectionGrid([("Favorites",VaultStyle.rose),("Journal",VaultStyle.lavender),("Notes",VaultStyle.sage),("Interests",VaultStyle.peach)])
         Button { results("Weekly digest") } label: {
             HStack(spacing:12) {
-                CompanionOwl(holding:"letter").frame(width:64)
+                NucleotideCompanion(holding:"letter").frame(width:64)
                 VStack(alignment:.leading) {
                     Text("Weekly digest").font(VaultStyle.heading(23))
                     Text("New picks every Sunday").font(.footnote).foregroundStyle(VaultStyle.gold)
@@ -152,7 +153,7 @@ struct VaultHero: View {
             }.frame(maxWidth:.infinity,alignment:.leading)
             Group {
                 if label=="DAILY DISCOVERY" { StoryScene(name:storySceneName(title)) }
-                else { CompanionOwl() }
+                else { NucleotideCompanion() }
             }.frame(maxWidth:typeSize >= .xxLarge ? 100 : 155).accessibilityHidden(true)
         }.padding(.vertical,20).padding(.leading,18).padding(.trailing,8)
             .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:26))
@@ -280,7 +281,7 @@ struct DiscoveryPostcard: View {
             if card["fact"] != nil,let title=card["title"] {
                 Image("vault_story_"+storySceneName(title)).resizable().scaledToFit().frame(width:160,height:96)
             } else {
-                Image("vault_home_owl_peek").resizable().frame(width:240,height:103)
+                Image("vault_home_nucleotide_peek").resizable().frame(width:240,height:103)
                 Image("vault_" + (card["art"] ?? "dial_traits")).resizable().scaledToFit()
                     .frame(width:58,height:58).position(x:312,y:41)
             }
@@ -326,9 +327,9 @@ struct DiscoveryInterests:View {
                 HStack {
                     Text("What fascinates you?").font(VaultStyle.heading(29))
                     Spacer()
-                    CompanionOwl().frame(width:80)
+                    NucleotideCompanion().frame(width:80)
                 }
-                Text("Pick topics for daily discoveries and your weekly digest. Your owl will mix in a few surprises.")
+                Text("Pick topics for daily discoveries and your weekly digest. You’ll also get a few surprises.")
                 Text("Your choices stay in this device’s vault. Daily alerts may show trait names on your lock screen.").font(.footnote)
                 ForEach(choices,id:\.0) { key,label in
                     let checked = key=="Surprise" ? picks.isEmpty : picks.contains(key)
@@ -377,7 +378,7 @@ struct TraitNote:View {
                     HStack {
                         Text("My note").font(VaultStyle.heading(28))
                         Spacer()
-                        CompanionOwl(holding:"pencil").frame(width:76)
+                        NucleotideCompanion(holding:"pencil").frame(width:76)
                     }
                     Text("Encrypted on this device. Notes stay out of AI requests and share cards.").font(.footnote)
                     TextField("What comes to mind?",text:$draft,axis:.vertical).lineLimit(3...10)

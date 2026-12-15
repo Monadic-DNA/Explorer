@@ -19,8 +19,8 @@ final class VaultDesignTests: XCTestCase {
         for name in ["notes","coffee","favorites","journal","fitness","skin","mood","aging","browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
             XCTAssertNotNil(UIImage(named:"vault_dial_"+name), "Missing section artwork: \(name)")
         }
-        for pose in ["","_morning","_afternoon","_blink","_favorites","_journal","_letter","_peek","_winter","_spring","_summer","_autumn","_pencil"] {
-            XCTAssertNotNil(UIImage(named:"vault_home_owl"+pose))
+        for pose in ["","_morning","_afternoon","_blink","_wave","_rest","_favorites","_journal","_letter","_peek","_winter","_spring","_summer","_autumn","_pencil"] {
+            XCTAssertNotNil(UIImage(named:"vault_home_nucleotide"+pose))
         }
         let renderer = ImageRenderer(content: VaultHero().padding().background(VaultStyle.canvas))
         renderer.proposedSize = ProposedViewSize(width:390, height:nil)

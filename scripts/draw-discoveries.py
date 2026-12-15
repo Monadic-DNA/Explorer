@@ -1,6 +1,7 @@
-"""Draw the collection medallions and owl poses from the original sleeping owl SVG."""
+"""Draw the collection medallions and the layered nucleotide companion."""
 from pathlib import Path
 import math
+import runpy
 ink='#28193d'
 cream='#fffaed'
 lilac='#b9a9ec'
@@ -42,40 +43,45 @@ icon('favorites',path('M70 107C-11 49 47 17 70 51C93 17 151 49 70 107Z',rose)+st
 icon('journal',path('M40 34H91Q101 34 101 44V105H40Z',cream)+path('M40 34H93Q101 34 101 44V96H40Z',lilac)+path('M52 34V96M34 48H45M34 64H45M34 80H45')+path('M76 96V111L83 105L90 111V96',rose)+star(76,64,16,ink),blue)
 
 art = Path('design/vault/art')
-owl = (art/'home-owl.svg').read_text()
-eyes = 'M63 102q9 11 19 0M104 102q9 11 19 0'
-moon = owl[owl.index('<circle cx="18"'):owl.index('<g color="#ffda98"')]
-for pose, offset in [('morning',0),('afternoon',4),('blink',None)]:
-    sun = circle(18,-20,40,gold,'none') + ''.join(
-        f'<path transform="rotate({angle} 18 -20)" stroke="{gold}" d="M18 -64v-5"/>'
-        for angle in range(0,360,20))
-    frame = owl.replace(moon,sun)
-    if offset is not None:
-        pupils = ''.join(circle(x,103,10,cream)+circle(x+offset,103,6,ink)+circle(x+offset-2,101,2,cream,'none')
-                         for x in (73,114))
-        frame = frame.replace(eyes,'').replace('<path d="M88 111',pupils+'<path d="M88 111')
-    (art/f'home-owl-{pose}.svg').write_text(frame)
+mascot = runpy.run_path(str(Path(__file__).with_name('draw-nucleotide.py')))
+header = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="#28193d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+def save_layer(name, shapes):
+    svg = header + '<g transform="translate(20 10) scale(.85)">' + shapes + '</g></svg>\n'
+    (art/f'home-nucleotide{name}.svg').write_text(svg)
 
-# Separate foreground layers use the same coordinates as the owl, including its blink frame.
-wings = path('M51 132Q46 160 69 158Q75 146 51 132Z M134 132Q143 160 119 158Q111 146 134 132Z',lilac)
+# Anchor all poses at the same eyes so accessories stay put during blinks.
+back = '<g transform="translate(-31 -13) scale(.50)">' + mascot['background']() + '</g>'
+for pose in ['', 'morning', 'afternoon', 'blink']:
+    body = mascot['nucleotide'](blink=pose in ('', 'blink'), include_arms=False, gaze=4 if pose=='afternoon' else 0)
+    sky = star(155,30,10,gold) if pose else circle(151,28,19,gold,'none')+circle(144,21,17,ink,'none')
+    save_layer('-'+pose if pose else '', back+sky+'<g transform="translate(-26 -12) scale(.48)">'+body+'</g>')
+
+def arm_layer(shapes):
+    return '<g transform="translate(-26 -12) scale(.48)">'+shapes+'</g>'
+
+wave = mascot['group']('translate(-60 0)scale(1.24 1)', mascot['arms'](foreground=True))
+# Only the outer parts of the arms are visible in front of the face layer.
+save_layer('-wave', arm_layer(wave))
+rest = mascot['tube']('M44 117Q26 147 55 147M144 117Q162 147 132 147',cream,8)
+save_layer('-rest', rest)
+hands = circle(55,147,10,cream)+circle(132,147,10,cream)
 book = path('M57 129Q76 125 93 136Q111 125 129 129V170Q111 166 93 177Q76 166 57 170Z',cream)
 book += path('M93 136V177 M71 139L84 142 M71 148L84 151 M71 157L84 160') + star(110,150,10,ink)
 heart = path('M93 179C17 140 73 109 93 136C115 107 168 140 93 179Z',rose) + star(107,142,7,cream)
 letter = path('M51 126H136V177H51Z',cream)+path('M51 177L93 143L136 177Z',gold)
 letter += path('M51 126L93 159L136 126Z',cream)+circle(93,154,8,rose)+star(93,154,5,ink)
 for name, item in [('journal',book),('favorites',heart),('letter',letter)]:
-    layer = owl.splitlines()[0] + '\n<g transform="translate(33 53) scale(.60)">' + item + wings + '</g>\n</svg>\n'
-    (art/f'home-owl-{name}.svg').write_text(layer)
+    save_layer('-'+name, rest+item+hands)
 
-# The owl peeks over the ivory panel on a share card.
-face = (art/'home-owl-morning.svg').read_text().split('<g stroke-width="2.1">')[1].split('</g>')[0]
+# The face and hands peek over the top edge of the sharing card.
+face = mascot['nucleotide'](waving=False)
 peek = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 154" stroke="#28193d" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'
 peek += circle(200,112,90,gold,'none') + circle(200,112,98,'none',gold,1)
-peek += '<g transform="translate(78 -15) scale(1.08)">' + face + '</g>'
+peek += '<g transform="translate(55 -31) scale(.50)">' + face + '</g>'
 peek += ''.join(star(x,y,r,c) for x,y,r,c in [(66,60,13,gold),(94,33,6,cream),(310,79,11,cream),(323,58,5,gold),(42,94,6,cream)])
 peek += path('M0 119Q180 101 360 119V154H0Z','#fffaf3','none')
-peek += path('M131 108Q142 95 159 112Q156 139 125 138Z M236 108Q226 95 208 112Q211 139 242 138Z',lilac)
-(art/'home-owl-peek.svg').write_text(peek+'</svg>\n')
+peek += circle(141,112,13,cream)+circle(219,112,13,cream)
+(art/'home-nucleotide-peek.svg').write_text(peek+'</svg>\n')
 
 icon('coffee',circle(93,70,16,cream)+circle(93,70,10,gold)
      +path('M36 54H94V71Q94 98 65 98Q36 98 36 71Z',cream)
@@ -83,7 +89,7 @@ icon('coffee',circle(93,70,16,cream)+circle(93,70,10,gold)
      +path('M52 47C40 39 65 36 51 28M70 47C57 40 82 37 70 26')
      +star(65,74,14,ink),gold)
 
-# Accessories use the owl's local coordinates. Leave its wings clear for the book and letter.
+# Keep seasonal accessories above the handheld props.
 scarf = path('M115 129L136 124L155 161L133 171Z',rose)
 scarf += path('M132 171l3 7m4-10 3 7m4-10 3 7m3-10 4 6M131 160l18-9')
 scarf += path('M51 119Q95 141 139 118L143 133Q98 157 47 134Z',rose)
@@ -98,9 +104,8 @@ for x in [72,114]:
     glasses+=circle(x,103,19,gold)+circle(x,103,15,ink)+path(f'M{x-9} 104l10 -10m-6 17 13-13','none',cream,3)
 def leaf(x,y,a):
     return f'<g transform="translate({x} {y}) rotate({a})">'+path('M0 0Q-31 -12 -8 -39Q12 -22 0 0Z','#eb9861')+path('M3 7L-8 -29M-4 -14L-12 -19M-4 -10L2 -18')+'</g>'
-leaves=leaf(39,135,-48)+leaf(156,53,56)+leaf(201,149,35)
+leaves=leaf(39,135,-48)+leaf(156,53,56)+leaf(183,149,35)
 pencil=group(-37,path('M62 27H78V94L70 113L62 94Z',gold)+path('M62 27Q70 17 78 27V42H62Z',rose)+path('M62 94H78L70 113Z',cream)+path('M67 106H73L70 113Z',ink)+path('M70 45V92'))
 icon('notes',pencil+star(95,48,12,ink),sage)
-for key,shape in [('winter',scarf),('spring',flowers),('summer',glasses),('autumn',leaves),('pencil',f'<g transform="translate(34 100) scale(.76)">{pencil}</g>'+wings)]:
-    layer=owl.splitlines()[0]+'\n<g transform="translate(33 53) scale(.60)">'+shape+'</g>\n</svg>\n'
-    (art/f'home-owl-{key}.svg').write_text(layer)
+for key,shape in [('winter',scarf),('spring',flowers),('summer',glasses),('autumn',leaves),('pencil',rest+f'<g transform="translate(34 100) scale(.76)">{pencil}</g>'+hands)]:
+    save_layer('-'+key, shape)

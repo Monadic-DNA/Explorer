@@ -278,7 +278,7 @@ export default function LandingClient() {
         </div>
 
         <div className="landing-home-start-panel" aria-label="Start private DNA analysis">
-          <div className="home-owl" aria-hidden="true" />
+          <div className="home-mascot" aria-hidden="true" />
           <h2>Start with your raw DNA file</h2>
 
           <div className="landing-start-actions">

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'design/vault'
@@ -16,7 +17,7 @@ for source in sorted((SOURCE / 'art').glob('*.svg')):
     name = 'vault_' + source.stem.replace('-', '_')
     android = ANDROID / 'drawable-nodpi' / (name+'.png')
     android.parent.mkdir(parents=True, exist_ok=True)
-    width = 960 if name.startswith('vault_story_') else 198 if name == 'vault_share_qr' else 640 if name.startswith('vault_home_owl') else 360 if name.startswith('vault_dial_') else 216 if name.startswith('vault_home_') else 1000
+    width = 960 if name.startswith('vault_story_') else 198 if name == 'vault_share_qr' else 640 if name.startswith('vault_home_nucleotide') else 360 if name.startswith('vault_dial_') else 216 if name.startswith('vault_home_') else 1000
     subprocess.run(['inkscape', str(source), f'--export-width={width}', '--export-filename='+str(android)], check=True, capture_output=True)
     asset = ASSETS / (name+'.imageset')
     asset.mkdir(exist_ok=True)
@@ -58,6 +59,7 @@ shutil.copyfile(SOURCE / 'app-icon.png', ANDROID / 'drawable-nodpi' / 'vault_app
 
 web = ROOT / 'public/vault'
 web.mkdir(parents=True, exist_ok=True)
-for source in [SOURCE / 'art/brand-mark.svg', SOURCE / 'art/wordmark.svg', *(SOURCE / 'art').glob('story-*.svg'), *(SOURCE / 'fonts').glob('*')]:
+for source in [SOURCE / 'art/brand-mark.svg', SOURCE / 'art/wordmark.svg', *(SOURCE / 'fonts').glob('*')]:
     if source.is_file():
         shutil.copyfile(source, web / source.name)
+subprocess.run([sys.executable, str(ROOT / "scripts/draw-story.py"), "--web"], check=True)

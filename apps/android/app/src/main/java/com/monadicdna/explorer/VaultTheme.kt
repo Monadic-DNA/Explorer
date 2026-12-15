@@ -72,10 +72,10 @@ val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
                     lineHeight=if(compact) 28.sp else 34.sp)
             }
             when(art) {
-                R.drawable.vault_home_owl_letter -> CompanionOwl(Modifier.size(88.dp),art)
-                R.drawable.vault_dial_notes -> CompanionOwl(Modifier.size(88.dp),R.drawable.vault_home_owl_pencil)
-                R.drawable.vault_dial_favorites -> CompanionOwl(Modifier.size(88.dp),R.drawable.vault_home_owl_favorites)
-                R.drawable.vault_dial_journal -> CompanionOwl(Modifier.size(88.dp),R.drawable.vault_home_owl_journal)
+                R.drawable.vault_home_nucleotide_letter -> NucleotideCompanion(Modifier.size(88.dp),art)
+                R.drawable.vault_dial_notes -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_pencil)
+                R.drawable.vault_dial_favorites -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_favorites)
+                R.drawable.vault_dial_journal -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_journal)
                 else -> Image(painterResource(art),null,Modifier.size(if(compact) 66.dp else 96.dp))
             }
         }

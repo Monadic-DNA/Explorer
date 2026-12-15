@@ -44,7 +44,7 @@ private val topics = listOf(
     Triple("Aging", R.drawable.vault_dial_aging, lilac)
 )
 
-internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable.vault_home_owl_letter else (personal + topics).firstOrNull { it.first == topic }?.second
+internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable.vault_home_nucleotide_letter else (personal + topics).firstOrNull { it.first == topic }?.second
 
 @Composable internal fun DiscoveryHome(model: ExplorerModel, matches: (String)->Unit, chat: ()->Unit) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -86,7 +86,7 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
         CollectionGrid(personal, largeText, matches)
         Surface(onClick={matches("Weekly digest")},shape=RoundedCornerShape(18.dp),color=plum,contentColor=ivory) {
             Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                CompanionOwl(Modifier.size(64.dp),R.drawable.vault_home_owl_letter)
+                NucleotideCompanion(Modifier.size(64.dp),R.drawable.vault_home_nucleotide_letter)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Weekly digest",fontFamily=Garamond,fontSize=23.sp)
@@ -125,14 +125,14 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
     }
 }
 
-@Composable internal fun CompanionOwl(modifier:Modifier = Modifier, holding:Int? = null) {
+@Composable internal fun NucleotideCompanion(modifier:Modifier = Modifier, holding:Int? = null) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     val hour = now.hour
     val season = when(now.monthValue) {
-        in 3..5 -> R.drawable.vault_home_owl_spring
-        in 6..8 -> R.drawable.vault_home_owl_summer
-        in 9..11 -> R.drawable.vault_home_owl_autumn
-        else -> R.drawable.vault_home_owl_winter
+        in 3..5 -> R.drawable.vault_home_nucleotide_spring
+        in 6..8 -> R.drawable.vault_home_nucleotide_summer
+        in 9..11 -> R.drawable.vault_home_nucleotide_autumn
+        else -> R.drawable.vault_home_nucleotide_winter
     }
     var blink by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -151,18 +151,19 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
         }
     }
     val pose = when {
-        !daylight -> R.drawable.vault_home_owl
-        blink -> R.drawable.vault_home_owl_blink
-        hour < 12 -> R.drawable.vault_home_owl_morning
-        else -> R.drawable.vault_home_owl_afternoon
+        !daylight -> R.drawable.vault_home_nucleotide
+        blink -> R.drawable.vault_home_nucleotide_blink
+        hour < 12 -> R.drawable.vault_home_nucleotide_morning
+        else -> R.drawable.vault_home_nucleotide_afternoon
     }
-    val lift = rememberInfiniteTransition(label="Owl").animateFloat(
+    val lift = rememberInfiniteTransition(label="Nucleotide").animateFloat(
         initialValue=0f, targetValue=3f,
         animationSpec=infiniteRepeatable(tween(2300), RepeatMode.Reverse), label="Breathing")
     Box(modifier.graphicsLayer { translationY = -lift.value.dp.toPx() }) {
         Image(painterResource(pose),null,Modifier.fillMaxSize())
         Image(painterResource(season),null,Modifier.matchParentSize())
-        if(holding!=null) Image(painterResource(holding),null,Modifier.matchParentSize())
+        val hands = holding ?: if (daylight) R.drawable.vault_home_nucleotide_wave else R.drawable.vault_home_nucleotide_rest
+        Image(painterResource(hands), null, Modifier.matchParentSize())
     }
 }
 
@@ -178,7 +179,7 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start=18.dp,end=8.dp,top=20.dp,bottom=20.dp)) {
             val art = if(largeText) 76.dp else maxWidth * 0.46f
             val position=Modifier.align(if(largeText) Alignment.TopEnd else Alignment.CenterEnd).size(art)
-            if(label=="DAILY DISCOVERY") StoryScene(sceneName(title),position) else CompanionOwl(position)
+            if(label=="DAILY DISCOVERY") StoryScene(sceneName(title),position) else NucleotideCompanion(position)
             Column(Modifier.padding(end=if(largeText) 10.dp else art),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(label,color=gold,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,
                     modifier=if(largeText) Modifier.padding(end=art).heightIn(min=art) else Modifier)
@@ -197,9 +198,9 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
     var picks by remember(initial) { mutableStateOf(initial) }
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("What fascinates you?",fontFamily=Garamond,fontSize=29.sp,lineHeight=32.sp,modifier=Modifier.weight(1f))
-        CompanionOwl(Modifier.size(80.dp))
+        NucleotideCompanion(Modifier.size(80.dp))
     }
-    Text("Pick topics for daily discoveries and your weekly digest. Your owl will mix in a few surprises.")
+    Text("Pick topics for daily discoveries and your weekly digest. You’ll also get a few surprises.")
     Text("Your choices stay in this device’s vault. Daily alerts may show trait names on your lock screen.",style=MaterialTheme.typography.bodySmall)
     val options=topics + listOf(Triple("Women",R.drawable.vault_dial_you,rose),Triple("Surprise",R.drawable.vault_dial_overview,lilac))
     for((key,image,color) in options) {
@@ -240,7 +241,7 @@ internal fun collectionArt(topic:String) = if(topic=="Weekly digest") R.drawable
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("My note",Modifier.weight(1f),fontFamily=Garamond,fontSize=28.sp)
-                    CompanionOwl(Modifier.size(76.dp),R.drawable.vault_home_owl_pencil)
+                    NucleotideCompanion(Modifier.size(76.dp),R.drawable.vault_home_nucleotide_pencil)
                 }
                 Text("Encrypted on this device. Notes stay out of AI requests and share cards.",style=MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value=draft,onValueChange={draft=it},minLines=3,maxLines=7,label={Text("What comes to mind?")})

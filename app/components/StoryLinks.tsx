@@ -15,6 +15,6 @@ export default function StoryLinks() {
         <button onClick={() => openStory("first")}>Replay my first discoveries →</button>
       </div>
     </div>
-    <div className="story-owl" aria-hidden="true" />
+    <div className="story-mascot" aria-hidden="true" />
   </section><Favorites /></>;
 }

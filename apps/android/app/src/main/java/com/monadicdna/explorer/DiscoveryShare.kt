@@ -61,7 +61,7 @@ internal fun discoveryBitmap(context:Context, card:JSONObject, theme:String, qr:
         val key=Core.call("story_scene",json("name" to card.optString("title"))) as String
         image(scenes.getValue(key),100,0,160,96)
     } else {
-        image(R.drawable.vault_home_owl_peek,60,0,240,103)
+        image(R.drawable.vault_home_nucleotide_peek,60,0,240,103)
         image(illustrations[card.optString("art")] ?: R.drawable.vault_dial_traits,283,12,58)
     }
     fun centered(text:String,y:Float,size:Float,font:Int,lines:Int=1,x:Float=180f,width:Int=316) {
