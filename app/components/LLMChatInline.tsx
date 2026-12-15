@@ -28,6 +28,7 @@ type Attachment = {
 };
 
 type Message = {
+  requestId?: symbol;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: Date;
@@ -74,6 +75,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialInput]);
+  const inFlight = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +117,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
   // Also removed auto-focus to prevent scrolling to bottom on tab load
 
   const handleExampleClick = (question: string) => {
+    if (isLoading) return;
     setInputValue(question);
     inputRef.current?.focus();
     trackExampleQuestionClicked();
@@ -345,11 +348,20 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
     return parts.join('\n');
   };
 
+  function updateReply(requestId: symbol, patch: Partial<Message>) {
+    setMessages(prev => prev.map(message =>
+      message.requestId === requestId && message.role === "assistant" ? { ...message, ...patch } : message
+    ));
+  }
+
   const handleSendMessage = async (queryOverride?: string) => {
+    if (inFlight.current) return;
     const query = (queryOverride ?? inputValue).trim();
     if (!query) return;
 
     setInputValue("");
+    inFlight.current = true;
+    const requestId = Symbol();
     setIsLoading(true);
     setError(null);
     setAttachmentError(null);
@@ -371,8 +383,11 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
         console.log(`[LLM Chat] Processed ${processedAttachments.length} attachments`);
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : "Failed to process attachments";
+        setInputValue(query);
         setError(errorMessage);
+        inFlight.current = false;
         setIsLoading(false);
+        setLoadingStatus('');
         return;
       }
     }
@@ -433,6 +448,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       // Add system message to conversation history (only for first message)
       if (shouldIncludeContext) {
         const systemMessage: Message = {
+          requestId,
           role: 'system',
           content: systemPrompt,
           timestamp: new Date(),
@@ -443,7 +459,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       // Add user message to conversation history
       const userMessage: Message = {
-        role: 'user',
+        requestId, role: 'user',
         content: query,
         timestamp: new Date(),
         attachments: processedAttachments.length > 0 ? processedAttachments : undefined
@@ -452,7 +468,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       // Create an initial assistant message with empty content
       const assistantMessage: Message = {
-        role: 'assistant',
+        requestId, role: 'assistant',
         content: '',
         timestamp: new Date(),
         studiesUsed: shouldIncludeContext ? relevantResults : undefined
@@ -471,45 +487,25 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       let isFirstChunk = true;
 
       for await (const chunk of stream) {
-        // Once we get the first chunk, stop showing loading indicator
         if (isFirstChunk) {
-          setIsLoading(false);
           setLoadingStatus('');
           isFirstChunk = false;
         }
 
         accumulatedContent += chunk;
-        // Update the last message (assistant message) with accumulated content
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1] = {
-            ...updated[updated.length - 1],
-            content: accumulatedContent
-          };
-          return updated;
-        });
+        updateReply(requestId, { content: accumulatedContent });
       }
 
       if (!accumulatedContent) {
         throw new Error("No response generated from LLM");
       }
 
-      // Parse and strip the FOLLOWUP block from the response
-      const followupMatch = accumulatedContent.split(/\n+FOLLOWUP:\n/);
-      const displayContent = followupMatch[0].trim();
-      const followupQuestions = followupMatch[1]
-        ? followupMatch[1].split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2).trim()).filter(Boolean)
-        : [];
+      // Parse the answer and FOLLOWUP block with the shared core, matching native clients.
+      const extracted = coreCall<{ answer: string; questions: string[] }>('research_extract', { content: accumulatedContent });
+      const displayContent = extracted.answer;
+      const followupQuestions = extracted.questions;
 
-      setMessages(prev => {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...updated[updated.length - 1],
-          content: displayContent,
-          followupQuestions,
-        };
-        return updated;
-      });
+      updateReply(requestId, { content: displayContent, followupQuestions });
 
       // Clear attachments after successful send
       setAttachedFiles([]);
@@ -530,28 +526,25 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       }
 
       setError(errorMessage);
+      setInputValue(query);
 
-      // Remove the empty assistant message if error occurred before any content
-      setMessages(prev => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
-          return prev.slice(0, -1);
-        }
-        return prev;
-      });
+      setMessages(prev => prev.filter(message => message.requestId !== requestId));
     } finally {
+      inFlight.current = false;
       setIsLoading(false);
       setLoadingStatus('');
     }
   };
 
   const handleResearch = async () => {
-    if (isLoading) return;
+    if (inFlight.current) return;
     if (!requirePremium()) return;
     const query = inputValue.trim();
     if (!query) return;
 
     setInputValue('');
+    inFlight.current = true;
+    const requestId = Symbol();
     setIsLoading(true);
     setError(null);
     setAttachmentError(null);
@@ -563,8 +556,8 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
       source: 'research',
     });
 
-    const userMessage: Message = { role: 'user', content: query, timestamp: new Date() };
-    const assistantMessage: Message = { role: 'assistant', content: '', timestamp: new Date() };
+    const userMessage: Message = { requestId, role: 'user', content: query, timestamp: new Date() };
+    const assistantMessage: Message = { requestId, role: 'assistant', content: '', timestamp: new Date() };
     setMessages(prev => [...prev, userMessage, assistantMessage]);
 
     try {
@@ -588,42 +581,29 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
 
       for await (const chunk of stream) {
         if (isFirstChunk) {
-          setIsLoading(false);
           setLoadingStatus('');
           isFirstChunk = false;
         }
         accumulatedContent += chunk;
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1] = { ...updated[updated.length - 1], content: accumulatedContent };
-          return updated;
-        });
+        updateReply(requestId, { content: accumulatedContent });
       }
 
       if (!accumulatedContent) throw new Error('No response from research pipeline.');
 
-      const followupMatch = accumulatedContent.split(/\n+FOLLOWUP:\n/);
-      const displayContent = followupMatch[0].trim();
-      const followupQuestions = followupMatch[1]
-        ? followupMatch[1].split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2).trim()).filter(Boolean)
-        : [];
+      const extracted = coreCall<{ answer: string; questions: string[] }>('research_extract', { content: accumulatedContent });
+      const displayContent = extracted.answer;
+      const followupQuestions = extracted.questions;
 
-      setMessages(prev => {
-        const updated = [...prev];
-        updated[updated.length - 1] = { ...updated[updated.length - 1], content: displayContent, followupQuestions, researchMeta: capturedAngles };
-        return updated;
-      });
+      updateReply(requestId, { content: displayContent, followupQuestions, researchMeta: capturedAngles });
     } catch (err) {
       console.error('[Research] Error:', err);
       let errorMessage = err instanceof Error ? err.message : 'Research failed.';
       if (errorMessage.includes('429')) errorMessage = 'Rate limit exceeded. Please wait and try again.';
       setError(errorMessage);
-      setMessages(prev => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg?.role === 'assistant' && !lastMsg.content) return prev.slice(0, -1);
-        return prev;
-      });
+      setInputValue(query);
+      setMessages(prev => prev.filter(message => message.requestId !== requestId));
     } finally {
+      inFlight.current = false;
       setIsLoading(false);
       setLoadingStatus('');
     }
@@ -813,7 +793,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
               <button className="chat-action-button" onClick={handlePrintChat}>
                 Print
               </button>
-              <button className="chat-action-button" onClick={handleClearChat}>
+              <button className="chat-action-button" disabled={isLoading} onClick={handleClearChat}>
                 Clear
               </button>
             </div>
@@ -979,7 +959,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
               );
             })}
 
-          {isLoading && (
+          {isLoading && loadingStatus && (
             <div className="chat-message assistant">
               <div className="message-icon">AI</div>
               <div className="message-content">
@@ -1024,6 +1004,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
                   <span className="attachment-size">({(file.size / 1024).toFixed(1)}KB)</span>
                   <button
                     className="attachment-remove"
+                    disabled={isLoading}
                     onClick={() => handleRemoveAttachment(idx)}
                     title="Remove attachment"
                   >
@@ -1078,7 +1059,7 @@ export default function AIChatInline({ initialInput }: { initialInput?: string }
                 <button className="chat-action-button" onClick={handlePrintChat}>
                   Print
                 </button>
-                <button className="chat-action-button" onClick={handleClearChat}>
+                <button className="chat-action-button" disabled={isLoading} onClick={handleClearChat}>
                   Clear
                 </button>
               </div>

@@ -52,16 +52,20 @@ export function deserializeGenotype(bytes: Uint8Array): GenotypeSnapshot {
   };
 }
 
-export function serializeResults(results: SavedResult[]): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ version: 1, results }));
+export function serializeResults(results: SavedResult[], reflections = "", favorites: number[] = []): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ version: 1, results, reflections: reflections || undefined, favorites: favorites.length ? favorites : undefined }));
 }
 
-export function deserializeResults(bytes: Uint8Array): SavedResult[] {
+export function deserializeResults(bytes: Uint8Array): { results: SavedResult[]; reflections: string; favorites: number[] } {
   const parsed = JSON.parse(new TextDecoder().decode(bytes));
-  return Array.isArray(parsed.results) ? parsed.results : [];
+  return {
+    results: Array.isArray(parsed.results) ? parsed.results : [],
+    favorites: Array.isArray(parsed.favorites) ? parsed.favorites.filter(Number.isSafeInteger) : [],
+    reflections: typeof parsed.reflections === "string" ? parsed.reflections : "",
+  };
 }
 
 // Cheap identity for "has anything changed since the last save"
-export function dataFingerprint(fileHash: string | null, results: SavedResult[]): string {
-  return `${fileHash ?? ""}|${results.length}|${results.map((r) => `${r.studyId}:${r.analysisDate}`).join(",")}`;
+export function dataFingerprint(fileHash: string | null, results: SavedResult[], reflections = "", favorites: number[] = []): string {
+  return `${fileHash ?? ""}|${results.length}|${results.map((r) => `${r.studyId}:${r.analysisDate}`).join(",")}|${reflections}|${favorites.join(",")}`;
 }

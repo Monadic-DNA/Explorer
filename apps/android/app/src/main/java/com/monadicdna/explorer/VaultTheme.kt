@@ -22,30 +22,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal val plum = Color(0xFF28193D)
+internal val gold = Color(0xFFF6CC90)
+internal val ivory = Color(0xFFFFFAF3)
+internal val lilac = Color(0xFFE8E3F7)
+internal val sage = Color(0xFFDFECDE)
+internal val peach = Color(0xFFF9E4D8)
+internal val rose = Color(0xFFF6DEE4)
+
 val SpaceGrotesk = FontFamily(Font(R.font.space_grotesk_light, FontWeight.Light), Font(R.font.space_grotesk_regular), Font(R.font.space_grotesk_bold, FontWeight.Bold))
 val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
 
 @Composable fun VaultTheme(content: @Composable () -> Unit) {
-    // Vault deliberately uses a light app canvas with dark brand panels.
     val base = Typography()
     fun TextStyle.brand() = copy(fontFamily = SpaceGrotesk)
     MaterialTheme(
         colorScheme = lightColorScheme(
-            // Brand plum for actions; darkMain stays on titles and the hero panels.
-            primary = VaultColors.purple900, onPrimary = Color.White,
-            secondary = VaultColors.purple900, onSecondary = Color.White,
-            primaryContainer = VaultColors.purple200, onPrimaryContainer = VaultColors.purple900,
-            secondaryContainer = VaultColors.purple100, onSecondaryContainer = VaultColors.purple900,
-            background = VaultColors.offTone, onBackground = VaultColors.darkMain,
-            surface = VaultColors.offTone, onSurface = VaultColors.darkMain,
-            surfaceVariant = VaultColors.purple100, onSurfaceVariant = VaultColors.darkMain,
-            surfaceContainer = Color.White, surfaceContainerHigh = VaultColors.purple100,
-            outline = VaultColors.border
+            primary = Color(0xFF512568), onPrimary = Color.White,
+            secondary = Color(0xFF512568), onSecondary = Color.White,
+            primaryContainer = lilac, onPrimaryContainer = Color(0xFF512568),
+            secondaryContainer = VaultColors.purple100, onSecondaryContainer = Color(0xFF512568),
+            background = ivory, onBackground = plum,
+            surface = ivory, onSurface = plum,
+            surfaceVariant = VaultColors.purple100, onSurfaceVariant = plum,
+            surfaceContainer = Color.White, surfaceContainerHighest = lilac, surfaceContainerHigh = VaultColors.purple100,
+            outline = Color(0xFF806F86), outlineVariant = Color(0xFFD6C9D8)
         ),
         typography = Typography(
             displayLarge=base.displayLarge.brand(), displayMedium=base.displayMedium.brand(), displaySmall=base.displaySmall.brand(),
-            headlineLarge=base.headlineLarge.brand().copy(fontWeight=FontWeight.Bold), headlineMedium=base.headlineMedium.brand().copy(fontWeight=FontWeight.Bold), headlineSmall=base.headlineSmall.brand(),
-            titleLarge=base.titleLarge.brand(), titleMedium=base.titleMedium.brand(), titleSmall=base.titleSmall.brand(),
+            headlineLarge=base.headlineLarge.brand().copy(fontWeight=FontWeight.Bold), headlineMedium=base.headlineMedium.copy(fontFamily=Garamond), headlineSmall=base.headlineSmall.brand(),
+            titleLarge=base.titleLarge.copy(fontFamily=Garamond,fontSize=25.sp,lineHeight=29.sp), titleMedium=base.titleMedium.brand(), titleSmall=base.titleSmall.brand(),
             // Long passages use regular weight; Light is reserved for the display hero.
             bodyLarge=base.bodyLarge.brand().copy(fontWeight=FontWeight.Normal), bodyMedium=base.bodyMedium.brand(), bodySmall=base.bodySmall.brand(),
             labelLarge=base.labelLarge.brand(), labelMedium=base.labelMedium.brand(), labelSmall=base.labelSmall.brand()
@@ -55,8 +61,36 @@ val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
     )
 }
 
-@Composable fun VaultArt(resource: Int, modifier: Modifier = Modifier) {
-    Image(painterResource(resource), contentDescription=null, modifier=modifier.height(120.dp).fillMaxWidth())
+@Composable internal fun SectionCover(label: String, title: String, art: Int, compact: Boolean = false) {
+    Surface(color=plum, contentColor=ivory, shape=RoundedCornerShape(if(compact) 20.dp else 26.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=14.dp,top=12.dp,bottom=12.dp),
+            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text(label.uppercase(), color=gold, style=MaterialTheme.typography.labelSmall,
+                    fontWeight=FontWeight.Bold,letterSpacing=1.5.sp)
+                Text(title,fontFamily=Garamond,fontSize=if(compact) 26.sp else 32.sp,
+                    lineHeight=if(compact) 28.sp else 34.sp)
+            }
+            when(art) {
+                R.drawable.vault_home_nucleotide_letter -> NucleotideCompanion(Modifier.size(88.dp),art)
+                R.drawable.vault_dial_notes -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_pencil)
+                R.drawable.vault_dial_favorites -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_favorites)
+                R.drawable.vault_dial_journal -> NucleotideCompanion(Modifier.size(88.dp),R.drawable.vault_home_nucleotide_journal)
+                else -> Image(painterResource(art),null,Modifier.size(if(compact) 66.dp else 96.dp))
+            }
+        }
+    }
+}
+
+@Composable internal fun IllustratedLink(title:String, art:Int, background:Color, action:()->Unit) {
+    Surface(onClick=action, color=background, contentColor=plum, shape=RoundedCornerShape(20.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min=76.dp).padding(horizontal=14.dp,vertical=10.dp),
+            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Image(painterResource(art),null,Modifier.size(50.dp))
+            Text(title,Modifier.weight(1f),fontFamily=Garamond,fontSize=23.sp,lineHeight=25.sp)
+            Text("→",fontSize=20.sp)
+        }
+    }
 }
 
 // Vault's StarLoaderView: colored stars spin and pulse around the brand mark while the app works.
@@ -79,23 +113,10 @@ val Garamond = FontFamily(Font(R.font.eb_garamond_medium, FontWeight.Medium))
     }
 }
 
-@Composable fun VaultHero() {
-    // Like Vault's splash screen, the brand mark turns once when the hero appears.
-    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit){ spin.animateTo(360f, androidx.compose.animation.core.tween(3000, easing=androidx.compose.animation.core.CubicBezierEasing(0.8f,0.2f,0.5f,1f))) }
-    Column(Modifier.fillMaxWidth().background(VaultColors.darkMain, RoundedCornerShape(32.dp)).padding(24.dp), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(20.dp)) {
-        Image(painterResource(R.drawable.vault_brand_mark), contentDescription=null, modifier=Modifier.size(64.dp).rotate(spin.value))
-        Image(painterResource(R.drawable.vault_wordmark), contentDescription="Monadic DNA", modifier=Modifier.fillMaxWidth().height(36.dp))
-        Text("EXPLORER", color=Color.White, style=MaterialTheme.typography.labelMedium, letterSpacing=4.sp)
-        Text("Your DNA. Your discoveries.", color=Color.White, style=MaterialTheme.typography.headlineLarge)
-        Text("Explore genetic research while your DNA remains private, protected, and in your hands.", color=Color.White, style=MaterialTheme.typography.bodyLarge)
-    }
-}
-
 // The shared Rust core classifies traits; native views choose the corresponding Vault palette.
 fun vaultCardPalette(category: String): Pair<Color, Color> = when(category) {
     "cardiometabolic", "immune", "medication" -> VaultColors.green200 to VaultColors.green900
     "sleep_energy" -> VaultColors.yellow200 to VaultColors.yellow900
     "body_composition" -> VaultColors.blue200 to VaultColors.blue900
-    else -> VaultColors.purple200 to VaultColors.purple900
+    else -> lilac to Color(0xFF512568)
 }

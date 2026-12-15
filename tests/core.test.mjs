@@ -218,3 +218,28 @@ test('research prompts: keyword parsing, model description and prompt contents',
   assert.match(angle.messages[0].content,/1\. T \(S\):\n   - Your genotype: AG\n   - Risk allele: rs1-A\n   - Risk score: β=-0\.046 units \(decreased\)\n   - SNP: rs1/);
 });
 
+
+test('web story keeps research details local and limits reflections to chapter prose', () => {
+  const rows = ['Morningness', 'Height', 'Hand grip strength', 'Bitter taste', 'Freckling', 'Hormone levels']
+    .map((traitName, studyId) => ({
+      studyId, traitName, gwasId: 'GCST123', pValue: '1e-10', pValueMlog: '10',
+      sampleSize: '20000', effectType: 'beta', riskLevel: 'increased', effectSize: '0.2',
+      userGenotype: 'PRIVATE', matchedSnp: 'rs456'
+    }));
+  assert.deepEqual(coreCall('story_plan', []).first, []);
+  const book = coreCall('story_plan', rows);
+  assert.equal(book.first.length, 5);
+  assert.equal(new Set(book.first.map(item => item.scene)).size, 5);
+  assert.doesNotMatch(JSON.stringify(book), /PRIVATE|rs456|Hormone levels/);
+  const prompt = JSON.stringify(coreCall('story_prompt', book));
+  assert.match(prompt, /Freckling/);
+  assert.doesNotMatch(prompt, /GCST123|higher study score|rs456|PRIVATE/);
+  const answers = book.chapters.map((_, chapter) => ({
+    chapter, opening: 'Imagine a sunny afternoon.', question: 'What makes you smile?', items: []
+  }));
+  const reflect = data => coreCall('story_reflections', { book, response: JSON.stringify(data) });
+  assert.throws(() => reflect(answers.slice(1)));
+  const updated = reflect(answers);
+  assert.equal(updated.enhanced, true);
+  assert.deepEqual(updated.chapters[0].items, book.chapters[0].items);
+});

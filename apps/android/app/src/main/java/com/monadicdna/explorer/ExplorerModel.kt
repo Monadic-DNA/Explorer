@@ -25,6 +25,13 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     private val cloud:SyncCloud=cloud ?: DriveSyncCloud{requireNotNull(driveToken){"Open the app to sync."}.invoke()}
     val store = DeviceStore(app)
     val traitNotifications = TraitNotifications(app)
+    var digestRequested by mutableStateOf(false)
+    var weeklyEnabled by mutableStateOf(traitNotifications.weeklyEnabled)
+        private set
+    fun setWeeklyDigest(on:Boolean) {
+        weeklyEnabled=on
+        traitNotifications.weeklyEnabled=on
+    }
     var notificationsEnabled by mutableStateOf(traitNotifications.enabled)
         private set
     private val pendingNotificationStudyIds = ArrayDeque<Int>()
@@ -155,6 +162,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     var locking by mutableStateOf(false)
         private set
     init {
+        clearDiscoveryShares(app.cacheDir)
         viewModelScope.launch {
             snapshotFlow { profile to profileFields.toMap() }.collect { if(dataUnlocked && !loadingCustomization) saveCustomizationSoon() }
         }
@@ -246,6 +254,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     fun unlockSavedData()=run("Unlocking saved data"){unlockData()}
     private fun wipeMemory() {
+        clearDiscoveryShares(getApplication<Application>().cacheDir)
+        story=null
         storeHandle=null
         metadata=JSONObject();resultCount=0;resultsVersion++;messages.clear();report="";reportQuestions=emptyList();selectedStudy=null;dashboard=null
         restoreCustomization(JSONObject());dataUnlocked=false;syncEnabled=false
@@ -303,7 +313,15 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
                 syncing=true
                 try{do{syncAgain=false;syncOnce()}while(syncAgain);syncMessage="";break}
                 catch(e:CancellationException){throw e}
-                catch(e:Exception){syncMessage="Sync will retry: ${e.message ?: "connection problem"}"}
+                catch(e:Exception){
+                    val reason=e.message ?: "connection problem"
+                    if(reason.startsWith("Sync paused.")) {
+                        syncMessage=reason
+                        notice=reason
+                        return@launch
+                    }
+                    syncMessage="Sync will retry: $reason"
+                }
                 finally{syncing=false}
                 delay(delayMs);delayMs=(delayMs*2).coerceAtMost(300000)
             }
@@ -413,6 +431,7 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         val format=formatNames[metadata.optString("detectedFormat")]?.let{" from $it"}.orEmpty()
         // Matching the bundled catalog takes seconds, so it follows the import directly.
         val matches=runAllData()
+        if(matches>0) presentStory(true,true)
         notice="Imported ${metadata.optInt("count").grouped()} variants$format and found ${matches.grouped()} research matches."
     }
     suspend fun refreshResults() {
@@ -421,7 +440,10 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     }
     suspend fun refreshTraitNotifications() {
         if(storeHandle==null){traitNotifications.schedule();return}
-        val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",storeInput()) }
+        if(!traitNotifications.enabled) { traitNotifications.schedule(); return }
+        val day=java.time.LocalDate.now().toEpochDay()
+        val candidates=withContext(Dispatchers.Default) { Core.arr("store_notification_candidates",
+            storeInput("day" to day,"todayId" to traitNotifications.scheduledStudy(day))) }
         traitNotifications.replaceQueue(candidates)
     }
     fun changeNotificationsEnabled(on: Boolean) {
@@ -487,12 +509,19 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     /** AI commentary on one matched result, as in the web's LLMCommentaryModal. */
     var commentary by mutableStateOf("")
     var commentaryStudyId by mutableIntStateOf(-1)
+    var explainingStudyId by mutableStateOf<Int?>(null)
+        private set
     fun commentary(study: JSONObject) = runScoped("Explaining with AI",TaskKind.AI) {
-        require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
-        requireAccess("Chat")
-        val accessions=similarStudies(study.optString("disease_trait"),5000)
-        val prompt=withContext(Dispatchers.Default){Core.obj("store_commentary_prompt",storeInput("studyId" to study.optInt("id"),"customization" to ((Core.call("user_context",profileData()) as String)+healthBlock(study.optString("disease_trait"))),"accessions" to accessions))}
-        commentaryStudyId=study.optInt("id");commentary=complete(prompt)
+        explainingStudyId=study.optInt("id")
+        try {
+            require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
+            requireAccess("Chat")
+            val accessions=similarStudies(study.optString("disease_trait"),5000)
+            val prompt=withContext(Dispatchers.Default){Core.obj("store_commentary_prompt",storeInput("studyId" to study.optInt("id"),"customization" to ((Core.call("user_context",profileData()) as String)+healthBlock(study.optString("disease_trait"))),"accessions" to accessions))}
+            commentaryStudyId=study.optInt("id");commentary=complete(prompt)
+        } finally {
+            explainingStudyId=null
+        }
     }
     /** Prepare a follow-up draft containing this study and its current explanation. */
     fun continueInChat(study: JSONObject){
@@ -508,11 +537,64 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         chatDraft="I've just read the AI interpretation of my result for \"$trait\" (study: \"$title\"). $genotypeContext I'd like to discuss this result and ask follow-up questions.\n\nHere is that interpretation:\n\n$commentary\n\nFollow-up question: "
     }
 
-    suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100): JSONObject=withContext(Dispatchers.Default){
+    suspend fun dailyDiscovery(day: Long): JSONObject? = withContext(Dispatchers.Default) {
+        if(storeHandle==null) null else runCatching {
+            Core.call("store_daily_discovery",storeInput("day" to day,"todayId" to traitNotifications.scheduledStudy(day))) as? JSONObject
+        }.getOrNull()
+    }
+
+    suspend fun resultsPage(filter: String, direction: String, sort: String, offset: Int, limit: Int=100, topic:String=""): JSONObject=withContext(Dispatchers.Default){
         // Screens can ask while locked; there is nothing to show until the store is open.
         if(storeHandle==null) json("total" to 0,"count" to 0,"rows" to JSONArray())
-        else Core.obj("store_results_page",storeInput("filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit))
+        else {
+            val input=storeInput("topic" to topic,"filter" to filter,"direction" to direction,"sort" to sort,"offset" to offset,"limit" to limit)
+            if(topic=="Weekly digest") {
+                val sunday=java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY)
+                input.put("week",java.time.LocalDate.now().with(sunday).toEpochDay())
+            }
+            if (topic == "Notes") input.put("includeNotePreviews",true)
+            Core.obj("store_results_page",input)
+        }
     }
+    var notesVersion by mutableIntStateOf(0)
+        private set
+    fun note(id:Int):String = if(!dataUnlocked) "" else
+        Core.call("store_trait_note",storeInput("studyId" to id)) as String
+
+    fun saveNote(id:Int,body:String):Boolean {
+        if(!dataUnlocked) return false
+        return try {
+            Core.call("store_trait_note",storeInput("studyId" to id,"body" to body))
+            notesVersion++
+            true
+        } catch(e:Exception) { error=e.message; false }
+    }
+
+    fun interests():Set<String> {
+        val names=Core.arr("store_interests",storeInput())
+        return (0 until names.length()).map { names.getString(it) }.toSet()
+    }
+
+    fun saveInterests(names:Set<String>) = run("Updating discoveries") {
+        Core.call("store_interests",storeInput("topics" to JSONArray(names.toList())))
+        resultsVersion++
+        refreshTraitNotifications()
+        notice="Discovery interests saved on this device."
+    }
+
+    var favoritesVersion by mutableIntStateOf(0)
+        private set
+
+    fun isFavorite(id:Int) = dataUnlocked && Core.call("store_favorite", storeInput("studyId" to id)) == true
+
+    fun setFavorite(id:Int, save:Boolean) {
+        if (!dataUnlocked) return
+        try {
+            Core.call("store_favorite",storeInput("studyId" to id,"save" to save))
+            favoritesVersion++
+        } catch (e:Exception) { error=e.message }
+    }
+
     fun resultFor(studyId: Int): JSONObject?=storeHandle?.let{Core.call("store_result",storeInput("studyId" to studyId)) as JSONObject?}
     fun analyze(study: JSONObject) = run("Analyzing on device") {
         require(dataUnlocked && metadata.optInt("count")>0) { "Unlock or import your DNA first." }
@@ -578,7 +660,8 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
     suspend fun importResultsData(content: String, name: String) {
         unlockData()
         withContext(Dispatchers.Default){Core.call("store_import_results",storeInput("content" to content,"fileName" to name,"now" to Instant.now().toString()))}
-        refreshResults();queueSync()
+        refreshResults();refreshDashboard();queueSync()
+        if(resultCount>0) presentStory(true,true)
     }
     /** Deletes this device's data. The cloud copy stays, so this device or another can restore it. */
     fun deleteVault()=run("Deleting saved data"){
@@ -845,6 +928,50 @@ class ExplorerModel @JvmOverloads constructor(app: Application, val dataVault:Se
         persistWork()
         onSent()
     }
+    var story by mutableStateOf<JSONObject?>(null)
+    var storyIntro by mutableStateOf(false)
+        private set
+
+    private suspend fun presentStory(intro:Boolean,automatic:Boolean=false) {
+        val input=storeInput()
+        val key=storeInput("key" to "intro_seen")
+        val identity=metadata.optString("fileHash").ifBlank { "imported" }
+        if(automatic && Core.call("store_get_value",key)==identity) return
+        val book=withContext(Dispatchers.Default){Core.obj("store_story",input)}
+        if(book.getJSONArray("first").length()==0) {
+            if(!automatic) notice="There aren’t enough well-supported matches for an illustrated story yet."
+            return
+        }
+        if(automatic) Core.call("store_set_value",key.put("value",identity))
+        storyIntro=intro
+        story=book
+    }
+
+    fun openStory(intro:Boolean=false)=run("Gathering your discoveries") {
+        if(!dataUnlocked) unlockData()
+        presentStory(intro)
+    }
+
+    private var storyTask:Job?=null
+    fun closeStory() {
+        storyTask?.cancel()
+        storyTask=null
+        story=null
+    }
+
+    fun writeStory() {
+        if (busy) return
+        runScoped("Writing chapter openings",TaskKind.AI) {
+            val book=story ?: return@runScoped
+            check(premiumActive && shareResultsWithLLM){"Premium and AI sharing are required."}
+            val response=complete(Core.obj("story_prompt",book))
+            ensureActiveTask()
+            if(story!==book || !shareResultsWithLLM || !premiumActive) return@runScoped
+            story=Core.obj("store_story_save",storeInput("key" to book.getString("key"),"response" to response))
+        }
+        storyTask=task
+    }
+
     fun generateReport(kind: String) = runScoped("Generating $kind report",TaskKind.AI) {
         require(shareResultsWithLLM){"Confirm sharing matched results with the selected provider first."}
         require(resultCount>0){ "Add your DNA file first so there are matches to report on." }

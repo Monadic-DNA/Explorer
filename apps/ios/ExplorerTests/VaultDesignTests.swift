@@ -3,12 +3,24 @@ import SwiftUI
 @testable import Explorer
 
 final class VaultDesignTests: XCTestCase {
+    @MainActor func testDiscoveryPostcard() throws {
+        let image=try XCTUnwrap(DiscoveryPostcard.render(card:["caption":"A discovery"],theme:"Berry",qr:true))
+        XCTAssertEqual(image.cgImage?.width,1080)
+        XCTAssertEqual(image.cgImage?.height,1350)
+    }
+
     @MainActor func testBundledVaultDesignAndRenderings() throws {
         for name in ["SpaceGrotesk-Light", "SpaceGrotesk-Regular", "SpaceGrotesk-Bold", "EBGaramond-Medium"] {
             XCTAssertNotNil(UIFont(name:name, size:17), "Missing Vault font: \(name)")
         }
-        for name in ["brand_mark", "wordmark", "discover", "vault", "star"] {
+        for name in ["share_qr", "brand_mark", "wordmark", "discover", "vault", "star"] {
             XCTAssertNotNil(UIImage(named:"vault_"+name), "Missing Vault artwork: \(name)")
+        }
+        for name in ["notes","coffee","favorites","journal","fitness","skin","mood","aging","browse","chat","health","matches","more","overview","premium","reports","settings","time","traits","vault","you"] {
+            XCTAssertNotNil(UIImage(named:"vault_dial_"+name), "Missing section artwork: \(name)")
+        }
+        for pose in ["","_morning","_afternoon","_blink","_wave","_rest","_favorites","_journal","_letter","_peek","_winter","_spring","_summer","_autumn","_pencil"] {
+            XCTAssertNotNil(UIImage(named:"vault_home_nucleotide"+pose))
         }
         let renderer = ImageRenderer(content: VaultHero().padding().background(VaultStyle.canvas))
         renderer.proposedSize = ProposedViewSize(width:390, height:nil)
@@ -33,7 +45,7 @@ final class VaultDesignTests: XCTestCase {
         defer{try? FileManager.default.removeItem(at:directory)}
         let store=ExplorerStore(dataVault:SecureDataVault(protector:TestVaultProtector(),directory:directory),syncKeys:TestSyncKeys(),cloud:TestSyncCloud())
 
-        let reports=ImageRenderer(content:ReportsView(openChat:{},export:{_,_ in}).environmentObject(store).frame(width:390,height:844))
+        let reports=ImageRenderer(content:ReportsView(export:{_,_ in}).environmentObject(store).frame(width:390,height:844))
         reports.scale=2
         let reportsAttachment=XCTAttachment(image:try XCTUnwrap(reports.uiImage))
         reportsAttachment.name="Reports guidance and access"

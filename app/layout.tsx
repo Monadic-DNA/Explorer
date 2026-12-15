@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
+import "./vault.css";
 import { AuthProvider } from "./components/AuthProvider";
 import { GenotypeProvider } from "./components/UserDataUpload";
 import { ResultsProvider } from "./components/ResultsContext";

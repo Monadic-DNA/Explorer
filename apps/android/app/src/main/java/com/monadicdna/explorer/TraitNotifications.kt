@@ -27,32 +27,52 @@ class TraitNotifications(private val context: Context) {
     fun canNotify(): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
+    var weeklyEnabled: Boolean
+        get() = prefs.getBoolean("weeklyDigest",true)
+        set(value) {
+            prefs.edit().putBoolean("weeklyDigest",value).apply()
+            schedule()
+        }
+
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean(ENABLED, on).apply()
-        if (on) schedule()
-        else clear()
+        if (!on) clear()
+        schedule()
+    }
+
+    fun scheduledStudy(day: Long): Int? {
+        if (!enabled) return null
+        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrNull() ?: return null
+        if (queue.length() == 0) return null
+        return queue.optJSONObject(floorMod(day, queue.length().toLong()).toInt())?.optInt("studyId")
     }
 
     fun replaceQueue(candidates: JSONArray) {
+        if (!enabled) return
         prefs.edit().putString(QUEUE, candidates.toString()).apply()
         schedule()
     }
 
     fun schedule() {
         cancelAlarms(includeTest=false)
-        if (!enabled || !canNotify()) return
-        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrNull() ?: return
-        if (queue.length() == 0) return
+        if (!canNotify()) return
+        val queue = runCatching { JSONArray(prefs.getString(QUEUE, "[]")) }.getOrDefault(JSONArray())
+        val daily = enabled && queue.length() > 0
+        val weekly = weeklyEnabled && (!enabled || daily)
         ensureChannel()
-        val firstDay = ZonedDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
+        val firstDay = nextDelivery(ZonedDateTime.now())
         val ids = mutableListOf<Int>()
         if(prefs.getString(ALARM_IDS,"").orEmpty().split(',').contains(TEST_REQUEST_CODE.toString()))ids.add(TEST_REQUEST_CODE)
         repeat(30) { index ->
-            val candidate = queue.getJSONObject(floorMod(firstDay.toLocalDate().toEpochDay() + index, queue.length()).toInt())
             val trigger = firstDay.plusDays(index.toLong())
+            if (!shouldSchedule(trigger,daily,weekly)) return@repeat
             val requestCode = floorMod(trigger.toLocalDate().toEpochDay(), 100_000L).toInt()
             ids.add(requestCode)
-            val alarm = PendingIntent.getBroadcast(context, requestCode, alarmIntent(candidate, requestCode), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val delivery = if (deliversDigest(trigger,weekly))
+                Intent(context,TraitNotificationReceiver::class.java)
+                    .putExtra(EXTRA_WEEKLY,true).putExtra(EXTRA_NOTIFICATION_ID,requestCode)
+            else alarmIntent(queue.getJSONObject(floorMod(trigger.toLocalDate().toEpochDay(),queue.length().toLong()).toInt()),requestCode)
+            val alarm = PendingIntent.getBroadcast(context, requestCode, delivery, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger.toInstant().toEpochMilli(), alarm)
         }
         prefs.edit().putString(ALARM_IDS, ids.joinToString(",")).apply()
@@ -105,6 +125,19 @@ class TraitNotifications(private val context: Context) {
     }
 
     companion object {
+        internal fun nextDelivery(now:ZonedDateTime):ZonedDateTime {
+            val nine = now.withHour(9).withMinute(0).withSecond(0).withNano(0)
+            return if(now.isBefore(nine)) nine else nine.plusDays(1)
+        }
+
+        internal fun shouldSchedule(trigger:ZonedDateTime, daily:Boolean, weekly:Boolean) =
+            daily || deliversDigest(trigger,weekly)
+
+        internal fun deliversDigest(trigger:ZonedDateTime, weekly:Boolean) =
+            weekly && trigger.dayOfWeek == java.time.DayOfWeek.SUNDAY
+
+
+        const val EXTRA_WEEKLY = "com.monadicdna.explorer.notification.WEEKLY"
         const val EXTRA_STUDY_ID = "com.monadicdna.explorer.notification.STUDY_ID"
         internal const val TEST_REQUEST_CODE = 990_001
         internal const val TEST_POSITION = "testPosition"
@@ -124,20 +157,22 @@ class TraitNotificationReceiver : BroadcastReceiver() {
             notifications.schedule()
             return
         }
-        if (!notifications.enabled || !notifications.canNotify()) return
+        if (!notifications.canNotify()) return
         val studyId = intent.getIntExtra(TraitNotifications.EXTRA_STUDY_ID, -1)
-        if (studyId < 0) return
-        val open = PendingIntent.getActivity(context, studyId,
+        val weekly = intent.getBooleanExtra(TraitNotifications.EXTRA_WEEKLY,false)
+        if (weekly && !notifications.weeklyEnabled || !weekly && (!notifications.enabled || studyId < 0)) return
+        val open = PendingIntent.getActivity(context, if(weekly) -2 else studyId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(TraitNotifications.EXTRA_STUDY_ID, studyId)
+                if(weekly) putExtra(TraitNotifications.EXTRA_WEEKLY,true)
+                else putExtra(TraitNotifications.EXTRA_STUDY_ID, studyId)
             }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val trait = intent.getStringExtra("trait").orEmpty()
         val notification = NotificationCompat.Builder(context, "daily-dna-insights")
             .setSmallIcon(R.drawable.vault_star)
-            .setContentTitle(trait)
-            .setContentText("Tap to explore this DNA match.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Explore your matched $trait finding in Explorer."))
+            .setContentTitle(if(weekly) "Your Sunday digest is here" else trait)
+            .setContentText(if(weekly) "Open your weekly digest to explore this week’s discoveries." else "Tap to explore this DNA match.")
+            .apply { if(!weekly) setStyle(NotificationCompat.BigTextStyle().bigText("Explore your matched $trait finding in Explorer.")) }
             .setContentIntent(open)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)

@@ -36,6 +36,26 @@ final class TestSyncCloud:SyncCloud {
     func deleteAll()async throws{records=[:]}
 }
 final class SecureDataVaultTests:XCTestCase {
+    @MainActor func testDiscoveryUsesLocalEpochDaysAndSundayWeeks() throws {
+        let calendar=Calendar(identifier:.gregorian)
+        let epoch=try XCTUnwrap(calendar.date(from:DateComponents(year:1970,month:1,day:1,hour:23)))
+        let sunday=try XCTUnwrap(calendar.date(from:DateComponents(year:1970,month:1,day:4)))
+        XCTAssertEqual(TraitNotifications.shared.epochDay(epoch),0)
+        XCTAssertEqual(TraitNotifications.shared.weekStart(epoch),-4)
+        XCTAssertEqual(TraitNotifications.shared.weekStart(sunday),3)
+    }
+
+    func testStoryPDFUsesUniqueProtectedFiles() throws {
+        let book=try StoryBook(["first":[],"chapters":[]])
+        let first=try book.pdf(coverName:"")
+        defer {try? FileManager.default.removeItem(at:first)}
+        let second=try book.pdf(coverName:"")
+        defer {try? FileManager.default.removeItem(at:second)}
+        XCTAssertNotEqual(first,second)
+        let attributes=try FileManager.default.attributesOfItem(atPath:first.path)
+        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType,.complete)
+    }
+
     @MainActor private func makeStore(at root:URL)->ExplorerStore{
         ExplorerStore(dataVault:SecureDataVault(protector:TestVaultProtector(),directory:root),syncKeys:TestSyncKeys(),cloud:TestSyncCloud())
     }
@@ -147,9 +167,17 @@ final class SecureDataVaultTests:XCTestCase {
         defer{try? FileManager.default.removeItem(at:root)}
         let store=makeStore(at:root)
         try await store.unlockData()
+        let book=try StoryBook(["first":[],"chapters":[]])
+        let dismissed=try book.pdf(coverName:"")
+        store.presentStoryPDF(dismissed)
+        store.removeStoryPDF()
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dismissed.path))
+        let locked=try book.pdf(coverName:"")
+        store.presentStoryPDF(locked)
         store.lockData()
         await waitForLock(store)
         XCTAssertFalse(store.dataUnlocked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:locked.path))
     }
 
     func testStorePersistsIsEncryptedRejectsOtherKeysAndDeletes() async throws {

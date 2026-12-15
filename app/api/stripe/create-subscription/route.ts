@@ -1,3 +1,4 @@
+import { initializeInvoice } from "@/lib/stripe-invoice";
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getOrCreateWalletCustomer } from '@/lib/stripe-customers';
@@ -141,74 +142,7 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Stripe] Created subscription: ${subscription.id} for wallet ${walletAddress}`);
 
-    const invoice = subscription.latest_invoice as Stripe.Invoice;
-
-    if (!invoice) {
-      console.error(`[Stripe] No invoice found for subscription ${subscription.id}`);
-      return NextResponse.json(
-        { error: 'Failed to create invoice' },
-        { status: 500 }
-      );
-    }
-
-    console.log(`[Stripe] Invoice ID: ${invoice.id}, Status: ${invoice.status}, Amount: ${invoice.amount_due}`);
-
-    // Get discount information if available
-    let discountInfo = null;
-    const invoiceDiscount = invoice.discounts?.find(
-      (d): d is Stripe.Discount => typeof d !== 'string' && !d.deleted
-    );
-    if (invoiceDiscount || (invoice.total_discount_amounts && invoice.total_discount_amounts.length > 0)) {
-      const discountAmount = invoice.total_discount_amounts?.[0]?.amount || 0;
-      const originalAmount = invoice.subtotal || 0;
-      const finalAmount = invoice.amount_due || 0;
-
-      discountInfo = {
-        originalAmount: (originalAmount / 100).toFixed(2), // Convert cents to dollars
-        discountAmount: (discountAmount / 100).toFixed(2),
-        finalAmount: (finalAmount / 100).toFixed(2),
-        promotionCode: invoiceDiscount?.promotion_code || null,
-        xConnectDiscount,
-      };
-
-      console.log(`[Stripe] Discount applied:`, discountInfo);
-    }
-
-    const confirmationSecret = invoice.confirmation_secret?.client_secret;
-
-    // If there is no confirmation secret, for example a $0 invoice from a 100%
-    // discount, collect a payment method for future charges.
-    if (!confirmationSecret) {
-      console.log(`[Stripe] No payment required for $0 invoice - creating SetupIntent to collect payment method`);
-
-      const setupIntent = await stripe.setupIntents.create({
-        customer: customer.id,
-        allowed_payment_method_types: ['card'],
-        metadata: {
-          subscription_id: subscription.id,
-          wallet_address: walletAddress.toLowerCase(),
-        },
-      });
-
-      console.log(`[Stripe] SetupIntent created: ${setupIntent.id}`);
-
-      return NextResponse.json({
-        success: true,
-        subscriptionId: subscription.id,
-        customerId: customer.id,
-        clientSecret: setupIntent.client_secret,
-        isSetupIntent: true, // Flag to indicate this is setup, not payment
-        discount: discountInfo,
-      });
-    }
-
-    return NextResponse.json({
-      success: true,
-      subscriptionId: subscription.id,
-      clientSecret: confirmationSecret,
-      isSetupIntent: false,
-      discount: discountInfo,
-    });
+    return await initializeInvoice(stripe, subscription, customer.id, walletAddress, xConnectDiscount);
   } catch (error: any) {
     console.error('Stripe subscription creation error:', error);
 

@@ -15,6 +15,47 @@ import java.util.UUID
 class StudyPresentationTest {
     @get:Rule val compose=createAndroidComposeRule<MainActivity>()
 
+    @Test fun studyContextAndExplanationProgress(){
+        val study = json("initial_sample_size" to "62,000 European ancestry participants",
+            "p_value" to "1E-12", "date" to "2017-01-24")
+        val loading = androidx.compose.runtime.mutableStateOf(true)
+        compose.runOnIdle {
+            compose.activity.setContent {
+                VaultTheme {
+                    androidx.compose.foundation.layout.Column {
+                        if(loading.value) ExplanationProgress("Explaining with AI")
+                        StudyQuality(study,null)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Explaining with AI").assertIsDisplayed()
+        compose.onNodeWithText("Large study").assertIsDisplayed()
+        compose.onNodeWithText("Findings may differ across ancestry groups.").assertExists()
+        compose.onNodeWithText("Not reported").assertExists()
+        compose.onNodeWithText("Genome-wide significant").assertExists()
+        compose.onNodeWithText("2017-01-24").assertExists()
+        compose.runOnIdle { loading.value=false }
+        compose.onNodeWithText("Explaining with AI").assertDoesNotExist()
+    }
+
+    @Test fun traitCardShowsNumbersAndExplainsTheStudyScale(){
+        val result = json("traitName" to "Systolic blood pressure", "studyTitle" to "Sleep study",
+            "userGenotype" to "TC", "matchedSnp" to "rs880315", "riskAllele" to "C",
+            "riskLevel" to "increased", "effectType" to "beta", "riskScore" to 0.64,
+            "sampleSize" to "12000", "pValue" to "1E-12")
+        compose.runOnIdle { compose.activity.setContent { VaultTheme { ResultCard(result, showTrait=false) } } }
+        for(label in listOf("Heart & metabolism","Linked to higher blood pressure","TC","β +0.64","Variant  rs880315","Stronger GWAS evidence")){
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+        val toggle = compose.onNodeWithText("What do these numbers mean?")
+        toggle.performClick()
+        compose.onNodeWithText("Beta (β)",substring=true).assertExists()
+        compose.onNodeWithText("Reported effect allele  C").assertExists()
+        toggle.performClick()
+        compose.onNodeWithText("Beta (β)",substring=true).assertDoesNotExist()
+    }
+
     @Test fun matchAndExplanationLeadTheStudyAndResearchCanBeExpanded(){
         val app=ApplicationProvider.getApplicationContext<Application>()
         lateinit var model:ExplorerModel
@@ -32,11 +73,15 @@ class StudyPresentationTest {
         compose.waitUntil(10_000){!model.busy}
         assertNull(model.error)
         compose.runOnIdle {compose.activity.setContent{VaultTheme{StudyScreen(model,study,onContinueChat={model.continueInChat(study)})}}}
-        compose.onNodeWithText("Your match").assertIsDisplayed()
-        compose.onNodeWithText("AI explanation").assertExists()
-        compose.onNodeWithText("rs1: AG").assertIsDisplayed()
+        compose.onNodeWithText("AG").assertIsDisplayed()
+        compose.onNodeWithText("Explain with AI").assertExists()
+        compose.onNodeWithText("Variant  rs1").assertIsDisplayed()
+        compose.onNodeWithText("OR 1.2").assertIsDisplayed()
+        compose.onNodeWithText("What do these numbers mean?").performScrollTo().performClick()
+        compose.onNodeWithText("The odds ratio",substring=true).assertExists()
+        compose.onNodeWithText("What do these numbers mean?").performClick()
         compose.onNodeWithText(study.getString("study")).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Show research details").performClick()
+        compose.onNodeWithContentDescription("Show research details").performScrollTo().performClick()
         compose.onNodeWithText("Published study").assertExists()
         compose.onNodeWithText(study.getString("study")).assertExists()
         compose.onNodeWithContentDescription("Hide research details").performClick()

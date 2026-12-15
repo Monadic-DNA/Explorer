@@ -1,5 +1,6 @@
 "use client";
 
+import { FavoriteButton } from "./Favorites";
 import { useResults } from "./ResultsContext";
 import StudyPersonalResultBanner from "./StudyPersonalResultBanner";
 import StudyInlineAnalysis from "./StudyInlineAnalysis";
@@ -48,6 +49,7 @@ export default function StudyPersonalSection({
 
   return (
     <>
+      {result && <FavoriteButton id={studyId} />}
       <StudyPersonalResultBanner
         studyId={studyId}
         studyAccession={studyAccession}

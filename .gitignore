@@ -76,3 +76,5 @@ apps/ios/test-attachments/
 /catalog/dist/
 /apps/android/app/src/main/assets/catalog.zst
 /apps/android/app/src/main/assets/catalog.json
+/.~lock.promotion_codes.csv#
+/promotion_codes.csv

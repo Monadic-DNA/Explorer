@@ -76,8 +76,8 @@ pub fn flags(v: &Value) -> Value {
 }
 pub fn evidence(v: &Value) -> Value {
     let normalized = text(v, "pValue").replace(char::is_whitespace, "");
-    let normalized = regex::Regex::new("(?i)x10\\^")
-        .unwrap()
+    static POWER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let normalized = POWER.get_or_init(|| regex::Regex::new("(?i)x10\\^").unwrap())
         .replace(&normalized, "e");
     let p = float(&normalized)
         .filter(|n| n.is_finite() && *n > 0.0)
@@ -86,8 +86,8 @@ pub fn evidence(v: &Value) -> Value {
                 .filter(|n| n.is_finite() && *n > 0.0)
                 .map(|n| 10f64.powf(-n))
         });
-    let n = regex::Regex::new(r"\d[\d,]*")
-        .unwrap()
+    static COUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let n = COUNT.get_or_init(|| regex::Regex::new(r"\d[\d,]*").unwrap())
         .find_iter(text(v, "sampleSize"))
         .filter_map(|m| m.as_str().replace(',', "").parse::<u64>().ok())
         .max();
@@ -217,4 +217,146 @@ pub fn promo(s: &str) -> Value {
         _ => (false, "Invalid code format"),
     };
     json!({"valid":valid,"discount":if valid{0}else{1},"message":message})
+}
+
+/// Use catalog fields when available and saved match metadata for offline notifications.
+pub fn study_quality(input: &Value) -> Value {
+    let field = |column: &str, saved: &str| {
+        [&input["study"][column], &input["result"][saved]]
+            .into_iter()
+            .filter_map(|v| match v {
+                Value::String(s) => Some(s.trim().to_owned()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .find(|s| {
+                !matches!(
+                    s.to_lowercase().as_str(),
+                    "" | "-"
+                        | "null"
+                        | "na"
+                        | "n/a"
+                        | "nr"
+                        | "none"
+                        | "not reported"
+                        | "not available"
+                )
+            })
+            .unwrap_or_default()
+    };
+    let sample = field("initial_sample_size", "sampleSize");
+    let replication = field("replication_sample_size", "replicationSampleSize");
+    let p = field("p_value", "pValue");
+    let date = field("date", "date");
+    let mut rows = Vec::new();
+    let mut add = |title: &str, value: &str, note: &str, tone: &str| {
+        rows.push(json!({"title":title, "value":if value.is_empty() {"Not reported"} else {value}, "note":note, "tone":tone}));
+    };
+    // Avoid treating the first group in a multi-cohort description as the total.
+    let count = |s: &str| {
+        s.split_whitespace()
+            .next()
+            .and_then(|w| w.replace(',', "").parse::<u64>().ok())
+            .filter(|&n| n > 0)
+    };
+    let single = count(&sample).filter(|_| {
+        !sample
+            .split_whitespace()
+            .skip(1)
+            .any(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    });
+    let (label, tone) = match single {
+        Some(50000..) => ("Large study", "strong"),
+        Some(5000..) => ("Medium study", "info"),
+        Some(_) => ("Small study", "caution"),
+        None => ("", "info"),
+    };
+    let lower = sample.to_lowercase();
+    let ancestry = [
+        "ancestry",
+        "european",
+        "asian",
+        "african",
+        "hispanic",
+        "latino",
+        "latina",
+        "indigenous",
+        "ancestries",
+    ]
+    .iter()
+    .any(|word| lower.contains(word));
+    let size = match single {
+        Some(_) if ancestry || !sample.contains(' ') => format!(
+            "{} participants",
+            sample.split_whitespace().next().unwrap_or_default()
+        ),
+        _ => sample.clone(),
+    };
+    add("Discovery sample", &size, label, tone);
+    if ancestry {
+        add(
+            "Ancestry",
+            if single.is_some() {
+                &sample
+            } else {
+                "See discovery sample"
+            },
+            "Findings may differ across ancestry groups.",
+            "caution",
+        );
+    }
+    let replicated = count(&replication).is_some();
+    add(
+        "Replication sample",
+        &replication,
+        if replicated {
+            "A separate sample was reported."
+        } else {
+            ""
+        },
+        if replicated { "strong" } else { "info" },
+    );
+    let (label, tone) = match p_value(&p).filter(|&v| v > 0.0 && v <= 1.0) {
+        Some(v) if v <= 5e-8 => ("Genome-wide significant", "strong"),
+        Some(_) if p.contains('<') => ("Only an upper bound was reported.", "info"),
+        Some(v) if v <= 1e-5 => ("Suggestive association", "info"),
+        Some(_) => ("Below genome-wide significance", "caution"),
+        None => ("", "info"),
+    };
+    add("Statistical significance (p-value)", &p, label, tone);
+    if !date.is_empty() {
+        let year = date.get(..4).and_then(|s| s.parse::<u64>().ok());
+        let older = year
+            .zip(input["year"].as_u64())
+            .is_some_and(|(y, now)| y >= 1800 && now > y + 5);
+        add(
+            "Published",
+            &date,
+            if older {
+                "Newer research may be available."
+            } else {
+                ""
+            },
+            "info",
+        );
+    }
+    Value::Array(rows)
+}
+
+#[test]
+fn study_quality_handles_saved_results_and_missing_metadata() {
+    let rows = study_quality(
+        &json!({"result":{"sampleSize":"50,000 European ancestry individuals","pValue":"5 × 10^-8"},"study":{"date":"2018-02-01","replication_sample_size":"NR"},"year":2026}),
+    );
+    assert_eq!(rows[0]["note"], "Large study");
+    assert_eq!(rows[1]["title"], "Ancestry");
+    assert_eq!(rows[2]["value"], "Not reported");
+    assert_eq!(rows[3]["tone"], "strong");
+    assert!(text(&rows[4], "note").contains("Newer"));
+    let rows = study_quality(
+        &json!({"study":{"initial_sample_size":"5,000 cases and 7,000 controls","p_value":0.00001}}),
+    );
+    assert_eq!(rows[0]["note"], "");
+    assert_eq!(rows[2]["note"], "Suggestive association");
+    assert_eq!(study_quality(&json!({}))[2]["value"], "Not reported");
 }

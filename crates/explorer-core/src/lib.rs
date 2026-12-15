@@ -5,6 +5,7 @@ mod analysis;
 mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 mod store;
+mod story;
 #[cfg(not(target_arch = "wasm32"))]
 mod sync;
 mod sync_auth;
@@ -63,6 +64,7 @@ pub fn dispatch(operation: &str, input: Value) -> Result<Value, String> {
         "parse_sample_size" => Ok(json!(quality::sample_size(input.as_str().unwrap_or("")))),
         "parse_p_value" => Ok(json!(quality::p_value(input.as_str().unwrap_or("")))),
         "quality_flags" => Ok(quality::flags(&input)),
+        "study_quality" => Ok(quality::study_quality(&input)),
         "evidence" => Ok(quality::evidence(&input)),
         "prime" => Ok(json!(quality::prime(input.as_u64().unwrap_or(0)))),
         "delicate_prime" => Ok(json!(quality::delicate(input.as_u64().unwrap_or(0)))),
@@ -101,6 +103,15 @@ pub fn dispatch(operation: &str, input: Value) -> Result<Value, String> {
         "profile_schema" => Ok(reports::profile_schema()),
         "parse_profile" => reports::parse_profile(&input),
         "preview_category" => Ok(preview::classify(&input)),
+        "story_plan" => story::web_plan(&input),
+        "story_reflections" => story::reflect(input["book"].clone(), &input),
+        "story_prompt" => Ok(story::prompt(&input)),
+        #[cfg(not(target_arch = "wasm32"))]
+        "story_html" => Ok(story::html(&input)),
+        "story_scene" => Ok(json!(story::scene(text(&input,"name")).0)),
+        "discovery_caption" => Ok(json!(preview::discovery_caption(text(&input, "traitName")))),
+        "discovery_card" => Ok(preview::discovery_card(&input)),
+        "trait_card" => Ok(preview::trait_card(&input)),
         "preview_select" => Ok(preview::select(&input)),
         "preview_insight" => Ok(preview::insight(&input)),
         "render_prompt" => reports::render(&input),

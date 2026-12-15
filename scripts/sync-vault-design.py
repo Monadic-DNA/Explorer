@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Generate native resources from the checked-in Vault design sources (requires Inkscape)."""
+"""Generate web and native resources from the checked-in Vault design sources (requires Inkscape)."""
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'design/vault'
@@ -16,7 +17,8 @@ for source in sorted((SOURCE / 'art').glob('*.svg')):
     name = 'vault_' + source.stem.replace('-', '_')
     android = ANDROID / 'drawable-nodpi' / (name+'.png')
     android.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['inkscape', str(source), '--export-width=1000', '--export-filename='+str(android)], check=True, capture_output=True)
+    width = 960 if name.startswith('vault_story_') else 198 if name == 'vault_share_qr' else 640 if name.startswith('vault_home_nucleotide') else 360 if name.startswith('vault_dial_') else 216 if name.startswith('vault_home_') else 1000
+    subprocess.run(['inkscape', str(source), f'--export-width={width}', '--export-filename='+str(android)], check=True, capture_output=True)
     asset = ASSETS / (name+'.imageset')
     asset.mkdir(exist_ok=True)
     shutil.copyfile(android, asset / (name+'.png'))
@@ -54,3 +56,19 @@ icon.mkdir(exist_ok=True)
 shutil.copyfile(SOURCE / 'app-icon.png', icon / 'AppIcon.png')
 (icon / 'Contents.json').write_text(json.dumps({'images': [{'filename': 'AppIcon.png', 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2)+'\n')
 shutil.copyfile(SOURCE / 'app-icon.png', ANDROID / 'drawable-nodpi' / 'vault_app_icon.png')
+
+web = ROOT / 'public/vault'
+web.mkdir(parents=True, exist_ok=True)
+web_assets = (
+    "art/brand-mark.svg",
+    "art/wordmark.svg",
+    "fonts/EBGaramond-Medium.ttf",
+    "fonts/SpaceGrotesk-Regular.ttf",
+    "fonts/SpaceGrotesk-Bold.ttf",
+    "fonts/ebgaramond-OFL.txt",
+    "fonts/spacegrotesk-OFL.txt",
+)
+for asset in web_assets:
+    source = SOURCE / asset
+    shutil.copyfile(source, web / source.name)
+subprocess.run([sys.executable, str(ROOT / "scripts/draw-story.py"), "--web"], check=True)

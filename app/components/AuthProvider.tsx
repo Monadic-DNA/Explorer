@@ -1,5 +1,6 @@
 "use client";
 
+import { subscriptionWallet } from "@/lib/subscription-wallet";
 import { DynamicContextProvider, DynamicWidget, useDynamicContext, getAuthToken } from '@dynamic-labs/sdk-react-core';
 import { EthereumWalletConnectors } from '@dynamic-labs/ethereum';
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
@@ -57,7 +58,7 @@ function AuthStateSync({
   useEffect(() => {
     console.log('[AuthStateSync] Dynamic state:', {
       hasUser: !!dynamicUser,
-      userAddress: dynamicUser?.verifiedCredentials?.find((c: any) => c.address)?.address
+      userAddress: subscriptionWallet(dynamicUser)
     });
 
     // If we have a user with a wallet, treat them as authenticated
@@ -162,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Memoized so effects that depend on it (like the purchase confirmation page) do not re-run on every render
   const refreshSubscription = useCallback(async (skipRetries = false) => {
-    const walletAddress = user?.verifiedCredentials?.find((c: any) => c.address)?.address;
+    const walletAddress = subscriptionWallet(user);
     if (walletAddress) {
       // Clear any cached subscription data first
       localStorage.removeItem(`subscription_${walletAddress.toLowerCase()}`);
@@ -170,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Check immediately
       const isActive = await checkSubscription(walletAddress);
 
-      // Only retry if not skipping retries (used for payment success page, not manual refresh)
+      // Post-checkout retries let Stripe's search index catch up; manual refreshes skip them.
       if (!isActive && !skipRetries) {
         console.log('[AuthProvider] Subscription not active yet, will retry...');
 
@@ -207,7 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // If we already have a user (from previous session), check subscription
     if (user) {
-      const walletAddress = user?.verifiedCredentials?.find((c: any) => c.address)?.address;
+      const walletAddress = subscriptionWallet(user);
       if (walletAddress) {
         console.log('[AuthProvider] Checking subscription for existing user:', walletAddress);
         checkSubscription(walletAddress);
@@ -216,7 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isDynamicEnabled, isDynamicInitialized, user, checkSubscription]);
 
   const handleAuthStateChange = useCallback((isAuth: boolean, dynamicUser: any) => {
-    console.log('[AuthProvider] Auth state changed:', { isAuth, hasUser: !!dynamicUser, userAddress: dynamicUser?.verifiedCredentials?.find((c: any) => c.address)?.address });
+    console.log('[AuthProvider] Auth state changed:', { isAuth, hasUser: !!dynamicUser, userAddress: subscriptionWallet(dynamicUser) });
 
     const wasAuthenticated = isAuthenticated;
     setIsAuthenticated(isAuth);
@@ -229,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setCheckingSubscription(false);
     } else if (dynamicUser && isDynamicInitialized) {
       // User logged in
-      const walletAddress = dynamicUser?.verifiedCredentials?.find((c: any) => c.address)?.address;
+      const walletAddress = subscriptionWallet(dynamicUser);
       if (walletAddress) {
         console.log('[AuthProvider] User logged in, checking subscription:', walletAddress);
 
@@ -293,7 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           openAuthModal: () => {},
         }}
       >
-        <ReplyCorpBridge walletAddress={user?.verifiedCredentials?.find((c: any) => c.address)?.address ?? null} />
+        <ReplyCorpBridge walletAddress={subscriptionWallet(user) ?? null} />
         {children}
       </AuthContext.Provider>
     );

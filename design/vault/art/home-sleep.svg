@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#28193d" stroke-width="1.7" viewBox="0 0 60 60">
+<circle cx="30" cy="30" r="29" stroke-width=".5"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(0 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(18 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(36 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(54 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(72 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(90 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(108 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(126 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(144 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(162 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(180 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(198 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(216 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(234 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(252 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(270 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(288 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(306 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(324 30 30)"/>
+<path d="M30 1V4" stroke-width=".6" transform="rotate(342 30 30)"/>
+<path transform="translate(6 6) scale(.8)" fill="#ffdc94" d="M42 8A25 25 0 1 0 55 42 A24 24 0 0 1 42 8 M17 5V19M10 12H24 M46 27V37M41 32H51" />
+</svg>

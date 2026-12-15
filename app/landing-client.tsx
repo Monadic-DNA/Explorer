@@ -1,5 +1,6 @@
 "use client";
 
+import StoryLinks from "./components/StoryLinks";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -234,6 +235,7 @@ export default function LandingClient() {
 
   return (
     <main className="page landing-page landing-home-page">
+      {savedResults.length > 0 && <StoryLinks />}
       <section className="landing-home-intro">
         <div className="landing-home-copy">
           <h1>Analyze your raw DNA file privately.</h1>
@@ -276,6 +278,7 @@ export default function LandingClient() {
         </div>
 
         <div className="landing-home-start-panel" aria-label="Start private DNA analysis">
+          <div className="home-mascot" aria-hidden="true" />
           <h2>Start with your raw DNA file</h2>
 
           <div className="landing-start-actions">

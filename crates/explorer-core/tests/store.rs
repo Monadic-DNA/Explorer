@@ -19,7 +19,7 @@ const DNA: &str = "# 23andMe\nrs1 1 100 AG\nrs2 1 200 GG\nrs3 1 300 CC\n";
 const OTHER_DNA: &str = "# 23andMe\nrs1 1 100 GG\nrs2 1 200 GG\nrs3 1 300 CC\n";
 // The layout scripts/catalog-snapshot.mjs writes.
 fn catalog(version: &str) -> String {
-    format!("EXPLORER-CATALOG\t1\t{version}\t4\t2\n#studies\tstudy_accession\tstudy\tinitial_sample_size\treplication_sample_size\nGCST1\tStudy one\t1,000 cases\t\nGCST2\tStudy two\t500\t200\n#rows\tid\tsnps\tstrongest_snp_risk_allele\tor_or_beta\tci_text\tdisease_trait\tp_value\tpvalue_mlog\tmapped_gene\tstudy\n1\trs1\trs1-A\t0.5\tunit decrease\tHeart rate\t1E-8\t8\tGENE1\t0\n2\trs2\trs2-G\t1.2\t[1.1-1.3]\tType 2 diabetes\t2E-9\t8.7\t\t0\n3\trs3\trs3-C\t3.0\t[2-4]\tHeart failure\t1E-9\t9\tGENE3\t1\n4\trs9\trs9-A\t1.2\t\tOther\t3E-8\t7.5\tGENE9\t1\n")
+    format!("EXPLORER-CATALOG\t1\t{version}\t4\t2\n#studies\tstudy_accession\tstudy\tinitial_sample_size\treplication_sample_size\nGCST1\tStudy one\t1,000 cases\t\nGCST2\tStudy two\t500\t200\n#rows\tid\tsnps\tstrongest_snp_risk_allele\tor_or_beta\tci_text\tdisease_trait\tp_value\tpvalue_mlog\tmapped_gene\tstudy\n1\trs1\trs1-A\t0.5\tunit decrease\tHeart rate\t1E-8\t8\tGENE1\t0\n2\trs2\trs2-G\t1.2\t[1.1-1.3]\tGlucose Levels\t2E-9\t8.7\t\t0\n3\trs3\trs3-C\t3.0\t[2-4]\tHeart failure\t1E-9\t9\tGENE3\t1\n4\trs9\trs9-A\t1.2\t\tOther\t3E-8\t7.5\tGENE9\t1\n")
 }
 fn catalog_file(dir: &PathBuf, version: &str) -> String {
     let path = dir.join(format!("{version}.zst"));
@@ -47,7 +47,7 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
     // Same rows the existing scorer produces from the same studies.
     let studies = json!([
         {"id":1,"study_accession":"GCST1","disease_trait":"Heart rate","study":"Study one","snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0.5","ci_text":"unit decrease","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"1E-8","pvalue_mlog":"8","mapped_gene":"GENE1"},
-        {"id":2,"study_accession":"GCST1","disease_trait":"Type 2 diabetes","study":"Study one","snps":"rs2","strongest_snp_risk_allele":"rs2-G","or_or_beta":"1.2","ci_text":"[1.1-1.3]","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"2E-9","pvalue_mlog":"8.7","mapped_gene":null},
+        {"id":2,"study_accession":"GCST1","disease_trait":"Glucose Levels","study":"Study one","snps":"rs2","strongest_snp_risk_allele":"rs2-G","or_or_beta":"1.2","ci_text":"[1.1-1.3]","initial_sample_size":"1,000 cases","replication_sample_size":null,"p_value":"2E-9","pvalue_mlog":"8.7","mapped_gene":null},
         {"id":3,"study_accession":"GCST2","disease_trait":"Heart failure","study":"Study two","snps":"rs3","strongest_snp_risk_allele":"rs3-C","or_or_beta":"3.0","ci_text":"[2-4]","initial_sample_size":"500","replication_sample_size":"200","p_value":"1E-9","pvalue_mlog":"9","mapped_gene":"GENE3"},
         {"id":4,"study_accession":"GCST2","disease_trait":"Other","study":"Study two","snps":"rs9","strongest_snp_risk_allele":"rs9-A","or_or_beta":"1.2","ci_text":null,"initial_sample_size":"500","replication_sample_size":"200","p_value":"3E-8","pvalue_mlog":"7.5","mapped_gene":"GENE9"}
     ]);
@@ -65,9 +65,12 @@ fn run_all_into_the_encrypted_store_matches_the_scorer() {
     // Highest -log10(p) first: 9 (1E-9), 8.7 (2E-9), 8 (1E-8).
     assert_eq!(ids(&call("store_results_page", json!({"store":store,"sort":"pvalue"})).unwrap()), vec![3, 2, 1]);
     let candidates = call("store_notification_candidates", json!({"store":store})).unwrap();
-    assert_eq!(candidates.as_array().unwrap().iter().map(|r|r["studyId"].as_i64().unwrap()).collect::<Vec<_>>(), vec![3, 2, 1]);
-    assert_eq!(candidates[0]["traitName"], "Heart failure");
-    assert!(candidates[0].get("riskScore").is_none());
+    let mut candidates = candidates.as_array().unwrap().clone();
+    candidates.sort_by_key(|r| r["studyId"].as_i64());
+    assert_eq!(candidates, vec![
+        json!({"studyId":1,"traitName":"Heart rate"}),
+        json!({"studyId":3,"traitName":"Heart failure"}),
+    ]);
     assert_eq!(call("store_result", json!({"store":store,"studyId":3})).unwrap()["studyId"], 3);
     assert_eq!(call("store_result", json!({"store":store,"studyId":99})).unwrap(), Value::Null);
     // Report prompt and Overview groups are identical to the JSON operations over the same results.
@@ -154,6 +157,29 @@ impl Server {
             call("store_sync_pushed", json!({"store":store,"record":record,"revision":current + 1,"version":out["version"],"hash":out["hash"]})).unwrap();
         }
     }
+}
+
+#[test]
+fn sync_does_not_replace_a_genome_with_private_notes() {
+    let local = temp("sync-private");
+    let remote = temp("sync-new");
+    let a = open(&local, 1);
+    let b = open(&remote, 2);
+    ok(store_import_genotype(a, DNA.as_bytes().to_vec(), "a.txt".into()));
+    run_all(a, &catalog_file(&local, "v1"));
+    call("store_trait_note",json!({"store":a,"studyId":1,"body":"Keep me"})).unwrap();
+    let enabled = call("store_sync_enable",json!({"store":a})).unwrap();
+    call("store_sync_enable",json!({"store":b,"syncKey":enabled["syncKey"]})).unwrap();
+    ok(store_import_genotype(b, OTHER_DNA.as_bytes().to_vec(), "b.txt".into()));
+    let mut server = Server::default();
+    server.sync(b, "v1");
+    let (revision, ciphertext) = &server.records["genotype"];
+    let error = call("store_sync_apply",json!({"store":a,"record":"genotype","revision":revision,
+        "ciphertext":ciphertext,"catalogVersion":"v1"})).unwrap_err();
+    assert!(error.contains("Sync paused"));
+    assert_eq!(call("store_trait_note",json!({"store":a,"studyId":1})).unwrap(),"Keep me");
+    store_close(a);
+    store_close(b);
 }
 
 #[test]
@@ -279,3 +305,182 @@ fn research_angles_use_results_from_similar_studies_in_order() {
     store_close(store);
 }
 
+
+#[test]
+fn daily_discovery_tracks_the_notification_and_filters_saved_topics() {
+    let dir = temp("home");
+    let store = open(&dir, 3);
+    let input = json!({"store":store, "day":7, "todayId":1});
+    assert!(call("store_daily_discovery", input.clone()).unwrap().is_null());
+    ok(store_import_genotype(store, DNA.as_bytes().to_vec(), "genome.txt".into()));
+    let data = catalog("home").replace("Heart rate","Chronotype").replace("Heart failure","Sleep duration");
+    let path = dir.join("home.zst");
+    std::fs::write(&path, ruzstd::encoding::compress_to_vec(data.as_bytes(), ruzstd::encoding::CompressionLevel::Fastest)).unwrap();
+    run_all(store, path.to_str().unwrap());
+    let queue = call("store_notification_candidates",input.clone()).unwrap();
+    assert_eq!(queue[1]["studyId"],1);
+    let daily = call("store_daily_discovery",input).unwrap();
+    assert_eq!(daily["title"],"Are you a night owl?");
+    assert_eq!(daily["studyId"],1);
+    assert_eq!(call("store_daily_discovery",json!({"store":store,"day":1})).unwrap()["studyId"],3);
+    let page = call("store_results_page",json!({"store":store,"topic":"Sleep","limit":1,"offset":1})).unwrap();
+    assert_eq!(page["total"],2);
+    assert_eq!(ids(&page),vec![3]);
+    assert_eq!(call("store_results_page",json!({"store":store,"topic":"Mind"})).unwrap()["total"],0);
+    let study = json!({"store":store,"studyId":1});
+    assert_eq!(call("store_favorite",study.clone()).unwrap(),false);
+    for save in [true,true,false] {
+        call("store_favorite",json!({"store":store,"studyId":1,"save":save})).unwrap();
+        assert_eq!(call("store_favorite",study.clone()).unwrap(),save);
+        let favorites=call("store_results_page",json!({"store":store,"topic":"Favorites"})).unwrap();
+        assert_eq!(favorites["total"],if save {1} else {0});
+    }
+    assert!(call("store_favorite",json!({"store":store,"studyId":999,"save":true})).is_err());
+    call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
+    call("store_daily_discovery",json!({"store":store,"day":8,"todayId":1})).unwrap();
+    let rebuilt = json!({"store":store,"day":8,"todayId":3});
+    assert_eq!(call("store_daily_discovery",rebuilt.clone()).unwrap()["studyId"],1);
+    let queue = call("store_notification_candidates",rebuilt).unwrap();
+    assert_eq!(queue[8 % queue.as_array().unwrap().len()]["studyId"],1);
+    let journal=call("store_results_page",json!({"store":store,"topic":"Journal"})).unwrap();
+    assert_eq!(ids(&journal),vec![1,1,3]);
+    assert_eq!(journal["rows"][0]["journalDay"],8);
+    assert_eq!(journal["rows"][1]["journalDay"],7);
+    for topic in ["Fitness","Skin","Mood","Aging"] {
+        assert_eq!(call("store_results_page",json!({"store":store,"topic":topic})).unwrap()["total"],0);
+    }
+    store_close(store);
+}
+
+#[test]
+fn collections_follow_the_current_dna_and_catalog() {
+    let dir = temp("collections");
+    let store = open(&dir, 5);
+    let path = dir.join("topics.zst");
+    let data = catalog("topics").replace("Heart rate","Walking pace and lifespan")
+        .replace("Glucose Levels","Skin pigmentation imaging").replace("Heart failure","Positive affect");
+    std::fs::write(&path, ruzstd::encoding::compress_to_vec(data.as_bytes(), ruzstd::encoding::CompressionLevel::Fastest)).unwrap();
+    let page = |topic: &str| call("store_results_page", json!({"store":store,"topic":topic})).unwrap();
+    let import = |dna: &str| {
+        ok(store_import_genotype(store, dna.as_bytes().to_vec(), "genome.txt".into()));
+        run_all(store, path.to_str().unwrap());
+    };
+    import(DNA);
+    for (topic, id) in [("Fitness",1),("Aging",1),("Skin",2),("Mood",3)] {
+        assert_eq!(ids(&page(topic)),vec![id]);
+    }
+    call("store_favorite",json!({"store":store,"studyId":2,"save":true})).unwrap();
+    call("store_daily_discovery",json!({"store":store,"day":42,"todayId":2})).unwrap();
+    import(DNA);
+    assert_eq!(ids(&page("Favorites")),vec![2]);
+    assert_eq!(ids(&page("Journal")),vec![2]);
+    import(OTHER_DNA);
+    assert_eq!(ids(&page("Skin")),vec![2]);
+    assert!(ids(&page("Favorites")).is_empty());
+    assert!(ids(&page("Journal")).is_empty());
+    store_close(store);
+}
+
+#[test]
+fn weekly_digest_is_stable_and_excludes_levels_and_duplicates() {
+    let dir = temp("digest");
+    let store = open(&dir, 6);
+    let digest = |week:i64| call("store_results_page",json!({"store":store,"topic":"Weekly digest","week":week})).unwrap();
+    assert_eq!(digest(1)["total"],0);
+    ok(store_import_genotype(store, DNA.as_bytes().to_vec(), "genome.txt".into()));
+    let studies = ["Coffee intake","COFFEE INTAKE","Sleep timing","Hormone levels","Freckles","Eye color","Walking pace"]
+        .iter().enumerate().map(|(i,name)| json!({"id":i+1,"study_accession":format!("G{i}"),"study":"Sample",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    assert_eq!(digest(1),digest(1));
+    assert_eq!(digest(1)["total"],3);
+    assert!((2..10).any(|week| ids(&digest(week)) != ids(&digest(1))));
+    for week in 1..10 {
+        assert!(ids(&digest(week)).iter().all(|id| *id!=2 && *id!=4));
+    }
+    store_close(store);
+}
+
+#[test]
+fn discovery_caption_never_echoes_private_input() {
+    for name in ["Coffee intake PRIVATE", "PRIVATE disease", "Eye color PRIVATE"] {
+        let caption = call("discovery_caption",json!({"traitName":name,"genotype":"PRIVATE"})).unwrap();
+        assert!(!caption.as_str().unwrap().contains("PRIVATE"));
+        if name.starts_with("Coffee") { assert!(caption.as_str().unwrap().contains("coffee")); }
+    }
+}
+
+#[test]
+fn interests_mix_topics_and_notes_stay_out_of_results() {
+    let dir=temp("personal");
+    let store=open(&dir,8);
+    ok(store_import_genotype(store,DNA.as_bytes().to_vec(),"sample.txt".into()));
+    let studies = ["Menopause","Sleep duration","Sleep timing","Sleep quality","Sleep habits","Sleep levels","Walking pace","Coffee intake"]
+        .iter().enumerate().map(|(i,name)| json!({"id":i+1,"study_accession":format!("G{i}"),"study":"Sample",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"1.2","ci_text":"[1.1-1.3]"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    let page=|topic:&str| call("store_results_page",json!({"store":store,"topic":topic,"week":12})).unwrap();
+    call("store_interests",json!({"store":store,"topics":["Sleep"]})).unwrap();
+    let queue=call("store_notification_candidates",json!({"store":store})).unwrap();
+    for i in 0..4 {assert!(queue[i]["traitName"].as_str().unwrap().starts_with("Sleep"));}
+    assert!(!queue.to_string().contains("levels"));
+    let digest=ids(&page("Weekly digest"));
+    assert_eq!(digest.iter().filter(|id| (2..=5).contains(*id)).count(),2);
+    call("store_interests",json!({"store":store,"topics":["Women"]})).unwrap();
+    assert_eq!(call("store_daily_discovery",json!({"store":store,"day":1})).unwrap()["studyId"],1);
+    call("store_trait_note",json!({"store":store,"studyId":1,"body":"Private memory"})).unwrap();
+    assert_eq!(ids(&page("Notes")),vec![1]);
+    let previews = call("store_results_page",json!({"store":store,"topic":"Notes","includeNotePreviews":true})).unwrap();
+    assert_eq!(previews["notePreviews"]["1"],"Private memory");
+    assert!(!previews["rows"].to_string().contains("Private memory"));
+    for topic in ["Notes","Journal","Weekly digest",""] { assert!(!page(topic).to_string().contains("Private memory")); }
+    store_close(store);
+    let reopened=open(&dir,8);
+    let input=json!({"store":reopened,"studyId":1});
+    assert_eq!(call("store_interests",input.clone()).unwrap(),json!(["Women"]));
+    assert_eq!(call("store_trait_note",input.clone()).unwrap(),"Private memory");
+    call("store_trait_note",json!({"store":reopened,"studyId":1,"body":""})).unwrap();
+    assert_eq!(call("store_trait_note",input).unwrap(),"");
+    assert_eq!(call("store_interests",json!({"store":reopened,"topics":[]})).unwrap(),json!([]));
+    store_close(reopened);
+}
+
+#[test]
+fn illustrated_story_is_grounded_private_and_repeatable() {
+    let dir=temp("story");
+    for name in ["Factor VII activity","CD25 on memory B cell"] {
+        assert_eq!(call("story_scene",json!({"name":name})).unwrap(),"lab");
+    }
+    let store=open(&dir,10);
+    let input=json!({"store":store});
+    assert_eq!(call("store_story",input.clone()).unwrap()["first"],json!([]));
+    ok(store_import_genotype(store,DNA.as_bytes().to_vec(),"sample.txt".into()));
+    let studies=["Coffee intake","Coffee consumption","Freckles","Music perception","Sleep duration",
+        "Memory","Walking pace","Longevity","Height","Heart rate","Hormone levels","Bitter taste","Food intake","Chronotype"]
+        .iter().enumerate().map(|(i,name)|json!({"id":i+1,"study_accession":format!("GCST{i}"),"study":"PRIVATE",
+            "disease_trait":name,"snps":"rs1","strongest_snp_risk_allele":"rs1-A","or_or_beta":"0.2",
+            "ci_text":"unit increase","initial_sample_size":"20,000","p_value":"1e-10","pvalue_mlog":"10"})).collect::<Vec<_>>();
+    call("store_analyze",json!({"store":store,"studies":studies})).unwrap();
+    let book=call("store_story",input.clone()).unwrap();
+    assert_eq!(book["first"].as_array().unwrap().len(),5);
+    let chapters=book["chapters"].as_array().unwrap();
+    assert!(chapters.len()>=6);
+    assert!(!book.to_string().contains("Hormone levels"));
+    assert!(!book.to_string().contains("rs1"));
+    assert_eq!(chapters.iter().flat_map(|c|c["items"].as_array().unwrap()).filter(|r|r["scene"]=="coffee").count(),1);
+    let prompt=call("story_prompt",book.clone()).unwrap().to_string();
+    for private in ["PRIVATE","GCST","genotype","rs1","riskAllele"] {assert!(!prompt.contains(private));}
+    let save=|response:Value|call("store_story_save",json!({"store":store,"key":book["key"],"response":response.to_string()}));
+    let mut response=chapters.iter().enumerate().map(|(i,_)|json!({"chapter":i,"opening":"Picture a brisk morning.","question":"When do you feel rested?"})).collect::<Vec<_>>();
+    let new=save(json!(response)).unwrap();
+    assert!(new["enhanced"]==true);
+    response[0]["opening"]=json!("Your risk is high.");
+    assert!(save(json!(response)).is_err());
+    assert_eq!(new,call("store_story",input.clone()).unwrap());
+    let mut unsafe_book=new;
+    unsafe_book["chapters"][0]["items"][0]["name"]=json!("<script>");
+    let html=call("story_html",json!({"book":unsafe_book,"coverName":"A & B"})).unwrap();
+    assert!(html.as_str().unwrap().contains("For A &amp; B"));
+    assert!(html.as_str().unwrap().contains("&lt;script&gt;"));
+    store_close(store);
+}

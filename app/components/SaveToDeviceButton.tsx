@@ -10,14 +10,14 @@ import { dataFingerprint, serializeGenotype, serializeResults } from "@/lib/vaul
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-export default function SaveToDeviceButton() {
+export default function SaveToDeviceButton({ reader = false }: { reader?: boolean } = {}) {
   const vault = useVault();
   const { fileHash, getGenotypeSnapshot } = useGenotype();
-  const { savedResults } = useResults();
+  const { savedResults, reflections, favorites } = useResults();
   const [showPassphraseModal, setShowPassphraseModal] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
 
-  const fingerprint = useMemo(() => dataFingerprint(fileHash, savedResults), [fileHash, savedResults]);
+  const fingerprint = useMemo(() => dataFingerprint(fileHash, savedResults, reflections, favorites), [fileHash, savedResults, reflections, favorites]);
   const hasData = !!fileHash || savedResults.length > 0;
   const isDirty = hasData && fingerprint !== vault.savedFingerprint;
 
@@ -40,7 +40,7 @@ export default function SaveToDeviceButton() {
       const snapshot = getGenotypeSnapshot();
       await vault.saveSections({
         genotype: snapshot ? serializeGenotype(snapshot) : null,
-        results: savedResults.length > 0 ? serializeResults(savedResults) : null,
+        results: savedResults.length > 0 ? serializeResults(savedResults, reflections, favorites) : null,
       });
 
       vault.setSavedFingerprint(fingerprint);
@@ -77,22 +77,22 @@ export default function SaveToDeviceButton() {
   let badge: string | null = null;
   if (saveState === "saving") badge = "Saving...";
   else if (saveState === "error") badge = "Failed";
-  else if (isDirty && vault.header) badge = "Unsaved";
-  else if (saveState === "saved" && !isDirty) badge = "Saved";
+  else if (isDirty && (vault.header || favorites.length)) badge = "Unsaved";
+  else if (hasData && vault.status === "unlocked" && !isDirty) badge = "Saved";
 
   return (
     <>
       <button
-        className="menu-icon-button"
+        className={reader ? "story-save" : "menu-icon-button"}
         onClick={handleClick}
         disabled={!hasData || vault.status === "loading" || saveState === "saving"}
-        title="Save your DNA data and results on this device, encrypted with your passphrase"
-        data-tour="save-button"
+        title="Save your DNA data, results and Favorites on this device, encrypted with your passphrase"
+        data-tour={reader ? undefined : "save-button"}
       >
         <span className="icon">
           <SaveIcon size={32} />
         </span>
-        <span className="label">Save</span>
+        <span className="label">{reader ? "Save on this device" : "Save"}</span>
         {badge && <span className="badge">{badge}</span>}
       </button>
       <PassphraseModal
@@ -216,5 +216,5 @@ function PassphraseModal({
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : null;
+  return typeof document !== "undefined" ? createPortal(modalContent, document.querySelector("dialog.story-reader[open]") ?? document.body) : null;
 }

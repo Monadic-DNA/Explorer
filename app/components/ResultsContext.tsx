@@ -3,9 +3,16 @@
 import { createContext, useContext, useState, useEffect, ReactNode, useMemo } from "react";
 import { SavedResult, SavedSession, ResultsManager } from "@/lib/results-manager";
 import { resultsDB } from "@/lib/results-database";
+import MatchProgress from "./MatchProgress";
+import StoryReader from "./StoryReader";
 import { trackResultsFileLoaded, trackResultsFileSaved } from "@/lib/analytics";
 
 type ResultsContextType = {
+  favorites: number[];
+  toggleFavorite: (id: number) => void;
+  matchUpload: (data: Map<string,string>, commit: () => void) => void;
+  reflections: string;
+  openStory: (mode: "first" | "book") => void;
   savedResults: SavedResult[];
   resultsVersion: number; // Increments when results change - more efficient than array length
   addResult: (result: SavedResult) => Promise<void>;
@@ -14,7 +21,7 @@ type ResultsContextType = {
   clearResults: () => Promise<void>;
   saveToFile: (genotypeSize?: number, genotypeHash?: string) => void;
   loadFromFile: (currentFileHash?: string | null) => Promise<void>;
-  restoreResults: (results: SavedResult[]) => Promise<void>;
+  restoreResults: (results: SavedResult[], reflections?: string, favorites?: number[]) => Promise<void>;
   hasResult: (studyId: number) => boolean;
   getResult: (studyId: number) => SavedResult | undefined;
   getResultByGwasId: (gwasId: string) => SavedResult | undefined;
@@ -48,6 +55,10 @@ function clearResultsSessionFlag() {
 export function ResultsProvider({ children }: { children: ReactNode }) {
   // SECURITY: Results stored in memory (SQL.js in-memory database), cleared on session end.
   // The only persisted copy is the encrypted on-device vault, written when the user clicks Save.
+  const [favorites, setFavorites] = useState<number[]>([]);
+  const [matching, setMatching] = useState<{ message: string; done?: boolean; cancel?: () => void } | null>(null);
+  const [reflections, setReflections] = useState("");
+  const [story, setStory] = useState<"auto" | "first" | "book" | null>(null);
   const [savedResults, setSavedResults] = useState<SavedResult[]>([]);
   const [resultsVersion, setResultsVersion] = useState(0);
   const [onResultsLoaded, setOnResultsLoaded] = useState<(() => void) | undefined>();
@@ -78,15 +89,20 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
     await resultsDB.insertResultsBatch(results);
     if (results.length > 0) markResultsSessionStarted();
     await syncFromDatabase();
+    if (!savedResults.length && results.length) setStory("auto");
   };
 
   const removeResult = async (studyId: number) => {
     await resultsDB.removeResult(studyId);
+    setFavorites(ids => ids.filter(id => id !== studyId));
     await syncFromDatabase();
   };
 
   const clearResults = async () => {
     await resultsDB.clear();
+    setReflections("");
+    setFavorites([]);
+    setStory(null);
     setSavedResults([]);
     clearResultsSessionFlag();
   };
@@ -107,14 +123,48 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   };
 
   // Replaces in-memory results, used by file load and by the on-device vault
-  const restoreResults = async (results: SavedResult[]) => {
-    await resultsDB.clear();
-    await resultsDB.insertResultsBatch(results);
+  const restoreResults = async (results: SavedResult[], savedReflections = "", savedFavorites: number[] = []) => {
+    await resultsDB.insertResultsBatch(results, true);
     if (results.length > 0) markResultsSessionStarted();
     await syncFromDatabase();
+    setReflections(savedReflections);
+    setStory(null);
+    setFavorites(savedFavorites);
 
     if (onResultsLoaded) {
       onResultsLoaded();
+    }
+  };
+
+  // Only an explicit file upload starts matching. Unlocking a vault restores its own results.
+  const matchUpload = async (data: Map<string,string>, commit: () => void) => {
+    const controller = new AbortController();
+    const cancel = () => {
+      controller.abort();
+      setMatching(null);
+    };
+    setMatching({ cancel, message: "Opening the research catalog…" });
+    try {
+      const { runAllAnalysisIndexed } = await import("@/lib/run-all-indexed");
+      const matches = await runAllAnalysisIndexed(data, progress => {
+        if (controller.signal.aborted) return;
+        setMatching({ cancel, message: progress.phase === "analyzing" || progress.phase === "complete"
+          ? `Matching your DNA locally. ${progress.matchCount.toLocaleString()} matches so far.`
+          : "Preparing the research catalog. Your DNA stays in this browser." });
+      }, () => false, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!matches.length) {
+        setMatching({ message: "The catalog found no matches for this file.", done: true });
+        return;
+      }
+      setMatching({ message: "Preparing your discoveries…" });
+      await restoreResults(matches);
+      commit();
+      setMatching(null);
+      setStory("first");
+    } catch {
+      if (controller.signal.aborted) return;
+      setMatching({ message: "Matching couldn’t finish. Please upload the file again.", done: true });
     }
   };
 
@@ -136,6 +186,7 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
       }
 
       await restoreResults(session.results);
+      if (session.results.length) setStory("auto");
 
       // Track results file load
       trackResultsFileLoaded(session.results.length);
@@ -157,6 +208,11 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   return (
     <ResultsContext.Provider value={{
       savedResults,
+      favorites,
+      toggleFavorite: id => setFavorites(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]),
+      matchUpload,
+      reflections,
+      openStory: setStory,
       resultsVersion,
       addResult,
       addResultsBatch,
@@ -182,6 +238,11 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
       executeQuery: resultsDB.executeQuery.bind(resultsDB),
     }}>
       {children}
+      {matching && <MatchProgress {...matching} close={() => setMatching(null)} />}
+      {story && savedResults.length > 0 && (
+        <StoryReader mode={story} results={savedResults} close={() => setStory(null)}
+          reflections={reflections} saveReflections={setReflections} />
+      )}
     </ResultsContext.Provider>
   );
 }

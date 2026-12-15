@@ -48,6 +48,9 @@ CREATE TABLE results (
   p_mlog REAL,                 -- for "P-value" sorting
   row TEXT NOT NULL            -- the existing saved-result JSON, unchanged
 );
+CREATE TABLE trait_notes (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE favorites (id INTEGER PRIMARY KEY, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
+CREATE TABLE journal (day INTEGER PRIMARY KEY, id INTEGER NOT NULL, trait_name TEXT NOT NULL, accession TEXT NOT NULL);
 CREATE INDEX results_trait ON results(trait COLLATE NOCASE);
 CREATE INDEX results_level ON results(risk_level);
 CREATE INDEX results_effect ON results(effect_rank DESC);
@@ -57,6 +60,18 @@ CREATE TABLE sync_state (record TEXT PRIMARY KEY, revision INTEGER NOT NULL, dir
 ```
 
 Keeping the full result JSON in `row` preserves the current result shape, so the scorer, reports and TSV export do not change.
+
+### Favorites and Discovery Journal
+
+These collections stay in the local encrypted vault. Each entry references a current match by study ID, trait name and accession so a reused catalog ID cannot silently point to a different trait. The journal stores one discovery per local day when Home loads it. If the daily selection changes, the latest one replaces that day's entry. Repeated matches on different days remain separate entries.
+
+The app clears both collections on a different DNA file, a replacement results import or local vault deletion. Running studies again with the same DNA preserves references. Sync excludes both tables.
+
+### Discovery interests and notes
+
+The local vault stores interest names under `discovery_interests` in `meta`. An empty selection restores the original discovery mix. Topic matching uses the same keyword lists as the illustrated collections. When enough matches exist, the notification queue reserves every fifth slot for another topic, and the weekly digest keeps one of three places open for a surprise. Refreshing the notification queue preserves the current day's scheduled match.
+
+Each note belongs to a matched study. The Notes collection returns result rows and the app reads each note separately with `store_trait_note`. This keeps private text out of exported results, AI prompts and share cards. Notes and interest settings stay local. A different DNA file or replacement results import clears notes along with Favorites and Journal. Deleting the local vault removes all three collections and the interest settings.
 
 ### Core operations
 
@@ -160,3 +175,9 @@ Every record is encrypted with AES-256-GCM under a key derived from the sync key
 - Android: `connectedDebugAndroidTest` runs the store, public-sample and two-device sync tests against an in-memory cloud.
 - iOS: `PublicSampleTests` and `SecureDataVaultTests` in Xcode.
 - A real new-phone restore needs a Google account (Android) or iCloud (iOS) and a second device.
+
+## My DNA Story
+
+The shared core ranks matched traits locally. The encrypted database stores the current book in `dna_story` and the DNA file identifier for the automatic introduction in `intro_seen`. Home and Reports can replay the introduction. The app reuses saved reflections only while the chapter content matches.
+
+The optional AI request contains chapter themes, chapter indices and selected trait names. Findings, study references and artwork come from the app. A name entered for a PDF stays in the reader until it closes and appears on the exported cover. The exported PDF contains personal findings outside the encrypted vault.

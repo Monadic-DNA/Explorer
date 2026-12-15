@@ -159,7 +159,7 @@ export class ResultsDatabase {
     ]);
   }
 
-  async insertResultsBatch(results: SavedResult[]): Promise<void> {
+  async insertResultsBatch(results: SavedResult[], replace = false): Promise<void> {
     if (!this.db) await this.initialize();
 
     // Don't store embeddings in SQL.js - they'll be fetched on-demand from PostgreSQL
@@ -169,6 +169,7 @@ export class ResultsDatabase {
     this.db!.run('BEGIN TRANSACTION;');
 
     try {
+      if (replace) this.db!.run("DELETE FROM results");
       const stmt = this.db!.prepare(`
         INSERT OR REPLACE INTO results (
           studyId, gwasId, traitName, studyTitle, userGenotype,
