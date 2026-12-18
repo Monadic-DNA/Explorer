@@ -11,7 +11,6 @@ struct NucleotideCompanion: View {
     var holding:String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var blinking = false
-    @State private var floating = false
 
     var body: some View {
         TimelineView(.everyMinute) { clock in
@@ -27,10 +26,11 @@ struct NucleotideCompanion: View {
                     Image("vault_home_nucleotide_" + hands).resizable().scaledToFit()
                 }
                 .accessibilityHidden(true)
-                .offset(y:floating && !reduced ? -3 : 0)
-                .animation(reduced ? nil : .easeInOut(duration:2.3).repeatForever(autoreverses:true),value:floating)
+                // The float animates only this offset, so layout moves (e.g. Home content loading above) never get caught in a repeating animation.
+                .phaseAnimator(reduced ? [false] : [false,true]) { content, up in
+                    content.offset(y:up ? -3 : 0)
+                } animation: { _ in .easeInOut(duration:2.3) }
                 .task(id:awake && !reduced) {
-                    floating = !reduced
                     blinking = false
                     guard awake && !reduced else { return }
                     while !Task.isCancelled {
@@ -64,14 +64,16 @@ struct DiscoveryHome: View {
     ]
 
     private func collectionGrid(_ topics:[(String,Color)]) -> some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize >= .xxLarge ? 280 : 155),spacing:10)],spacing:10) {
+        let largeText = typeSize >= .xxLarge
+        let columns = Array(repeating:GridItem(.flexible(),spacing:10),count:largeText ? 1 : 2)
+        return LazyVGrid(columns:columns,spacing:10) {
             ForEach(topics.indices,id:\.self) { i in
                 let (name,color) = topics[i]
                 Button { results(name) } label: {
                     HStack(spacing:2) {
-                        Text(name).font(.custom("EBGaramond-Medium",size:20,relativeTo:.headline)).minimumScaleFactor(0.9)
+                        Text(name).font(.custom("EBGaramond-Medium",size:20,relativeTo:.headline))
                         Spacer(minLength:0)
-                        Image(collectionImage(name)).resizable().scaledToFit().frame(width:45).accessibilityHidden(true)
+                        Image(collectionImage(name)).resizable().scaledToFit().frame(width:largeText ? 54 : 46).accessibilityHidden(true)
                     }.padding(10).frame(minHeight:80).foregroundStyle(VaultStyle.ink).background(color,in:RoundedRectangle(cornerRadius:18))
                 }.buttonStyle(.plain)
             }
@@ -107,33 +109,33 @@ struct DiscoveryHome: View {
                 NucleotideCompanion(holding:"letter").frame(width:64)
                 VStack(alignment:.leading) {
                     Text("Weekly digest").font(VaultStyle.heading(23))
-                    Text("New picks every Sunday").font(.footnote).foregroundStyle(VaultStyle.gold)
+                    Text("New picks every Sunday").font(VaultStyle.bodySmall()).foregroundStyle(VaultStyle.gold)
                 }
                 Spacer()
-                Image(systemName:"arrow.right")
+                Text("→").font(VaultStyle.body(22))
             }.padding(.horizontal,14).padding(.vertical,6)
                 .foregroundStyle(VaultStyle.canvas).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:18))
         }.buttonStyle(.plain)
         HStack {
             Text("Explore your traits").font(.custom("EBGaramond-Medium",size:27,relativeTo:.title2)).foregroundStyle(VaultStyle.ink)
             Spacer()
-            Button("View all ↗") { results("") }.font(.subheadline.bold())
+            Button("View all ↗") { results("") }.font(VaultStyle.body(14))
         }
         collectionGrid(topics)
         Button(action:chat) {
-            HStack {
-                Image("vault_star").resizable().scaledToFit().frame(width:18).accessibilityHidden(true)
-                Text("Ask about my DNA").font(.headline)
+            HStack(spacing:0) {
+                Text("✧   Ask about my DNA").font(VaultStyle.bold(16)).foregroundStyle(VaultStyle.purpleInk)
                 Spacer()
-                Image(systemName:"arrow.right")
-            }.padding(.horizontal,20).frame(minHeight:52).overlay(Capsule().stroke(VaultStyle.ink))
-        }.tint(VaultStyle.ink)
+                Text("→").font(VaultStyle.body(21)).foregroundStyle(VaultStyle.purpleInk)
+            }.padding(.horizontal,24).padding(.vertical,16).overlay(Capsule().stroke(VaultStyle.ink,lineWidth:1))
+        }.buttonStyle(.plain)
     }
 
 }
 
 struct VaultHero: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var cardWidth: CGFloat = 0
     var label = "MONADIC DNA"
     var title = "Your DNA. Your discoveries."
     var blurb = "Explore genetic research with your DNA stored on this device."
@@ -141,23 +143,47 @@ struct VaultHero: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
-        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:4))
-        return layout {
-            VStack(alignment:.leading,spacing:12) {
-                Text(label).font(.caption2.bold()).tracking(1.3).foregroundStyle(VaultStyle.gold)
-                Text(title).font(.custom("EBGaramond-Medium",size:32,relativeTo:.title)).lineLimit(4)
-                Text(blurb).font(.subheadline)
-                if let action { Button(button,action:action)
-                    .font(.subheadline.bold()).padding(.horizontal,14).padding(.vertical,12)
-                    .foregroundStyle(VaultStyle.ink).background(VaultStyle.gold,in:Capsule()) }
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            Group {
-                if label=="DAILY DISCOVERY" { StoryScene(name:storySceneName(title)) }
-                else { NucleotideCompanion() }
-            }.frame(maxWidth:typeSize >= .xxLarge ? 100 : 155).accessibilityHidden(true)
-        }.padding(.vertical,20).padding(.leading,18).padding(.trailing,8)
-            .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white).background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:26))
+        let largeText = typeSize >= .xxLarge
+        let artWidth = largeText ? 76 : (cardWidth > 0 ? (cardWidth - 26) * 0.46 : 155)
+        let text = VStack(alignment:.leading,spacing:12) {
+            Text(label).font(VaultStyle.bold(11)).tracking(1.4).foregroundStyle(VaultStyle.gold)
+            Text(title).font(.custom("EBGaramond-Medium",size:32,relativeTo:.title)).lineLimit(4)
+            Text(blurb).font(VaultStyle.bodyMedium())
+            if let action {
+                Button(button,action:action).font(VaultStyle.bold(14)).padding(.horizontal,16).padding(.vertical,12)
+                    .foregroundStyle(VaultStyle.ink).background(VaultStyle.gold,in:Capsule())
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        let art = Group {
+            if label=="DAILY DISCOVERY" { StoryScene(name:storySceneName(title)) }
+            else { NucleotideCompanion() }
+        }.frame(width:artWidth).accessibilityHidden(true)
+
+        return Group {
+            if largeText {
+                HStack(alignment:.top,spacing:8) {
+                    text
+                    Spacer(minLength:0)
+                    art
+                }
+            } else {
+                HStack(spacing:4) {
+                    text
+                    art
+                }
+            }
+        }
+        .padding(.vertical,20).padding(.leading,18).padding(.trailing,8)
+        .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(VaultStyle.canvas)
+        .background(VaultStyle.ink,in:RoundedRectangle(cornerRadius:26))
+        .background(GeometryReader { proxy in Color.clear.preference(key:VaultHeroWidthKey.self,value:proxy.size.width) })
+        .onPreferenceChange(VaultHeroWidthKey.self) { cardWidth=$0 }
     }
+}
+
+private struct VaultHeroWidthKey:PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value=nextValue() }
 }
 
 struct DiscoveryShare: View {

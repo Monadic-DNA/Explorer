@@ -29,15 +29,16 @@ func scaledImageData(_ image:UIImage)->Data?{
 // Sheets cover the root view, so each presentation shows its own error and notice alerts.
 struct ExplorerMessages: ViewModifier {
     @EnvironmentObject var store:ExplorerStore
+    var active=true
     var openAccount:()->Void={}
     func body(content:Content)->some View {
         content
             // Access requirements get a button to Account instead of a bare error.
-            .alert(store.accessNeeded != nil ? "Premium needed" : "Explorer",isPresented:Binding(get:{store.error != nil && store.chatRetryAction == nil},set:{if !$0{store.error=nil}})){
+            .alert(store.accessNeeded != nil ? "Premium needed" : "Explorer",isPresented:Binding(get:{active && store.error != nil && store.chatRetryAction == nil},set:{if !$0{store.error=nil}})){
                 if store.accessNeeded != nil{Button("See Premium options"){store.error=nil;store.accessNeeded=nil;openAccount()};Button("Not now",role:.cancel){store.error=nil;store.accessNeeded=nil}}
                 else{Button("OK"){store.error=nil}}
             }message:{Text(store.error ?? "")}
-            .alert("Done",isPresented:Binding(get:{store.notice != nil && store.error == nil},set:{if !$0{store.notice=nil}})){Button("OK"){store.notice=nil}}message:{Text(store.notice ?? "")}
+            .alert("Done",isPresented:Binding(get:{active && store.notice != nil && store.error == nil},set:{if !$0{store.notice=nil}})){Button("OK"){store.notice=nil}}message:{Text(store.notice ?? "")}
     }
 }
 
@@ -72,16 +73,15 @@ struct ExplorerView: View {
     @State private var exportName="monadic-results.tsv"
     func startImport(_ kind:String){importKind=kind;importing=true}
     func export(_ name:String,_ text:String){exportName=name;exportDocument=TextExport(text);exporting=true}
-    private var storageStatus:some View { HStack { Text(store.variantCount>0 && store.dataUnlocked ? "\(store.variantCount.formatted()) variants • \(store.storageMessage)" : store.storageMessage).font(.caption); Spacer();
-                if store.dataUnlocked { Button{store.lockData()}label:{Label("Lock data",systemImage:"lock")}.disabled(store.busy) }
-                else { Button{store.unlockSavedData()}label:{Label("Unlock data",systemImage:"lock.open")}.disabled(store.busy) }
+    private var storageStatus:some View { HStack { Text(store.storageMessage).font(VaultStyle.bodySmall()); Spacer();
+                Button{store.lockData()}label:{Label("Lock data",systemImage:"lock")}.disabled(store.busy)
             }.padding(.horizontal).padding(.vertical,8) }
     private var vault:some View{VaultView(importDNA:{startImport("dna")})}
     var body: some View {
         VStack(spacing:0){
             // A first-time user has no vault yet, so there is nothing to lock or unlock.
             // Lock/unlock lives on Home and You; other tabs keep their whole top area for content.
-            if store.dataUnlocked && selectedTab==0{storageStatus}
+            if store.dataUnlocked && selectedTab==0 && !(store.resultCount>0 && (store.personalized || store.personalizeSkipped)){storageStatus}
             // Determinate work shows a bar; open-ended work (reports, chat) gets the Vault star loader. Home and Chat render their own indicators, so they skip this bar.
             if store.busy && selectedTab != 0 && selectedTab != 1{
                 if store.progress == nil{HStack{Spacer();VaultStarLoader();Spacer()}}
@@ -120,8 +120,8 @@ struct ExplorerView: View {
         }
         .sheet(item:Binding<Record?>(get:{store.story==nil ? store.selectedStudy : nil},set:{store.selectedStudy=$0})){record in NavigationStack{StudyView(record:record,go:{selectedTab=$0}).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
         // Fresh reports open full-screen; the inline copy on the Reports tab remains for revisiting.
-        .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
-        .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
+        .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).modifier(ExplorerMessages()).environmentObject(store)}
+        .modifier(ExplorerMessages(active:store.story==nil && store.selectedStudy==nil && !store.reportSheetOpen,openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
         .onReceive(NotificationCenter.default.publisher(for:.explorerTraitNotification)){notification in
             if notification.userInfo?["weekly"] as? Bool == true { openDigest() }
             else if let studyId=notification.userInfo?["studyId"] as? Int{
@@ -170,7 +170,7 @@ struct HomeView<Results:View>:View{
         DiscoveryHome(results:{ name in afterUnlock { topic = name } },chat:{ afterUnlock { go(1) } })
     }
     private var ready:Bool{store.resultCount>0 && (store.personalized||store.personalizeSkipped)}
-    var body:some View{ScrollView{VStack(alignment:.leading,spacing:18){
+    var body:some View{ScrollView{VStack(alignment:.leading,spacing:14){
         if store.busy {
             // While a run is on, Home is the processing screen: animation, status, progress. The global busy bar is suppressed on Home so this is the single indicator.
             VStack(spacing:12){
@@ -181,23 +181,31 @@ struct HomeView<Results:View>:View{
                 if store.cancellable{Button("Cancel",action:store.cancel)}
             }.frame(maxWidth:.infinity).padding(.vertical,48)
         } else {
-        if !store.dataUnlocked && !store.vaultExists && store.restorable {
-            VaultHero(label:"ENCRYPTED BACKUP",title:"Welcome back",blurb:"Restore your saved data from your other device.",button:"Restore my data",action:store.unlockSavedData)
-        } else if !store.dataUnlocked && store.vaultExists {
+        if !store.dataUnlocked && store.vaultExists {
             discovery
         } else if ready {
             discovery
             StoryLinks()
+            Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches • \(store.storageMessage)").font(VaultStyle.bodySmall())
             Button("Get my free Health report"){go(2)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy)
             // Results at a glance, as on the web's /explore dashboard.
             ResultsAtAGlance(results:{results("")})
-            Text("Ask about your DNA").font(VaultStyle.heading(28))
-            Text("Chat answers questions using your \(store.resultCount.formatted()) research matches\(store.personalized ? " and what you told us about yourself" : "").")
-            TextField("What would you like to know?",text:$question,axis:.vertical).textFieldStyle(.roundedBorder)
+            Text("Ask about your DNA").font(VaultStyle.heading(28)).foregroundStyle(VaultStyle.ink)
+            Text("Chat answers questions using your \(store.resultCount.formatted()) research matches\(store.personalized ? " and what you told us about yourself" : "").").font(VaultStyle.bodyMedium())
+            TextField("What would you like to know?",text:$question,axis:.vertical).lineLimit(1...4)
+                .padding(12).background(VaultStyle.canvas,in:RoundedRectangle(cornerRadius:10))
+                .overlay(RoundedRectangle(cornerRadius:10).stroke(VaultStyle.outline,lineWidth:1))
             Button("Ask"){store.chatDraft=question;go(1)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-            ForEach(chatSuggestions,id:\.self){suggestion in Button(suggestion){store.chatDraft=suggestion;go(1)}.buttonStyle(.bordered).buttonBorderShape(.capsule)}
-            if !store.personalized{Button{go(3)}label:{VStack(alignment:.leading,spacing:4){Text("Make answers about you").font(.headline);Text("Optional details are encrypted on this device, included in optional sync, and sent to your AI provider only when you allow sharing.").font(.footnote)}.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary))}.tint(.primary)}
-            Text("Reports").font(VaultStyle.heading(22)).padding(.top,8)
+            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:8){ForEach(chatSuggestions,id:\.self){suggestion in
+                Button(suggestion){store.chatDraft=suggestion;go(1)}
+                    .font(VaultStyle.body(14)).foregroundStyle(VaultStyle.purple900).fixedSize()
+                    .padding(.horizontal,14).padding(.vertical,8)
+                    .background(VaultStyle.canvas,in:RoundedRectangle(cornerRadius:16))
+                    .overlay(RoundedRectangle(cornerRadius:16).stroke(VaultStyle.purple900.opacity(0.5),lineWidth:1))
+                    .buttonStyle(.plain)
+            }}}
+            if !store.personalized{Button{go(3)}label:{VStack(alignment:.leading,spacing:4){Text("Make answers about you").font(VaultStyle.titleMedium());Text("Add your age, ancestry and health history. It stays encrypted on this device.").font(VaultStyle.bodySmall())}.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(VaultStyle.canvas,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(VaultStyle.outlineVariant,lineWidth:1))}.buttonStyle(.plain).foregroundStyle(VaultStyle.ink)}
+            Text("Reports").font(VaultStyle.heading(28)).foregroundStyle(VaultStyle.ink).padding(.top,8)
             ReportCards{_ in go(2)}
             // The backup offer is secondary: it sits below the product content, not above the hero.
             if store.syncOffered {
@@ -205,12 +213,18 @@ struct HomeView<Results:View>:View{
                     Text("Keep your data on a new iPhone").font(.headline)
                     Text("Encrypted sync records are stored in your iCloud account, not on the Monadic DNA backend. Apple handles cloud storage and account access; other app features can separately send prompts or search text to configured services.").font(.footnote)
                     HStack{Button("Turn on"){store.setSync(true)}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(store.busy);Button("Not now",action:store.declineSync)}
-                }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:20).stroke(.secondary.opacity(0.5)))
+                }.frame(maxWidth:.infinity,alignment:.leading).padding().overlay(RoundedRectangle(cornerRadius:24).stroke(VaultStyle.outlineVariant))
             }
-            HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(.footnote);Spacer();NavigationLink("Matches"){results("")};NavigationLink("Browse"){BrowseView()}}
+            HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(VaultStyle.bodySmall());Spacer();NavigationLink("Matches"){results("")};NavigationLink("Browse"){BrowseView()}}
         } else {
             if store.syncing && store.variantCount==0{Text("Restoring your data from your other device…").font(.headline)}
-            if !store.syncing { VaultHero() }
+            if !store.syncing {
+                if store.restorable {
+                    VaultHero(label:"ENCRYPTED BACKUP",title:"Welcome back",blurb:"An encrypted copy of your data is in your iCloud. Restore it, or add a new DNA file below.",button:"Restore my data",action:store.unlockSavedData)
+                } else {
+                    VaultHero()
+                }
+            }
             // Untested users should see this path before the import and consent step.
             if store.variantCount==0{
                 VStack(alignment:.leading,spacing:8){
@@ -249,10 +263,10 @@ struct HomeView<Results:View>:View{
             NavigationLink("Browse research without your DNA"){BrowseView()}
         }
         }
-        Text("Associations are not diagnoses or individual health predictions. Odds ratios are relative, not absolute risk; beta values describe trait changes.").font(.custom("SpaceGrotesk-Regular",size:13,relativeTo:.footnote)).foregroundStyle(.secondary)
-    }.padding()}.vaultScreen().vaultTitle("Monadic DNA").navigationDestination(item:$topic) { name in
+        Text("Genetic associations are educational research findings, not a diagnosis. Odds ratios are relative, not absolute risk; beta values describe trait changes.").font(VaultStyle.bodySmall()).foregroundStyle(VaultStyle.ink)
+    }.font(VaultStyle.body(16)).padding(.horizontal,20).padding(.top,20).padding(.bottom,32)}.vaultScreen().vaultTitle("Monadic DNA").navigationDestination(item:$topic) { name in
         if name=="Interests" { DiscoveryInterests() } else { results(name) }
-    }}
+    }.toolbar{ToolbarItem(placement:.topBarTrailing){if store.dataUnlocked && ready{Button(action:store.lockData){Image(systemName:"lock.fill")}.accessibilityLabel("Lock data").disabled(store.busy)}}}}
 }
 
 /// A finished report presented as a document, with native share and the system print/PDF flow.
@@ -466,20 +480,20 @@ struct ResultsAtAGlance<Results:View>:View{
     @ViewBuilder var results:()->Results
     @State private var preview:[String:Any]=[:]
     private var insight:[String:Any]{preview["insight"] as? [String:Any] ?? [:]}
-    var body:some View{VStack(alignment:.leading,spacing:18){
+    var body:some View{VStack(alignment:.leading,spacing:14){
         if !preview.isEmpty{
-            Text("Your results at a glance").font(VaultStyle.heading(22))
-            Text("\((insight["elevatedCount"] as? Int ?? 0).formatted()) elevated • \((insight["protectiveCount"] as? Int ?? 0).formatted()) protective").font(.footnote)
+            Text("Your results at a glance").font(VaultStyle.heading(26)).foregroundStyle(VaultStyle.ink)
+            Text("\((insight["elevatedCount"] as? Int ?? 0).formatted()) elevated • \((insight["protectiveCount"] as? Int ?? 0).formatted()) protective").font(VaultStyle.bodySmall())
             if let categories=preview["categories"] as? [[String:Any]],!categories.isEmpty{
                 ScrollView(.horizontal,showsIndicators:false){HStack(spacing:8){ForEach(Array(categories.prefix(8).enumerated()),id:\.offset){_,category in
                     let palette=VaultStyle.cardPalette(category["id"] as? String ?? "other")
-                    NavigationLink{results()}label:{VStack(alignment:.leading,spacing:2){Text(category["label"] as? String ?? "").font(.headline);Text("\((category["count"] as? Int ?? 0).formatted()) matches").font(.footnote)}.padding(.horizontal,16).padding(.vertical,12).background(palette.background,in:RoundedRectangle(cornerRadius:20)).foregroundStyle(palette.foreground)}
+                    NavigationLink{results()}label:{VStack(alignment:.leading,spacing:2){Text(category["label"] as? String ?? "").font(VaultStyle.titleMedium());Text("\((category["count"] as? Int ?? 0).formatted()) matches").font(VaultStyle.bodySmall())}.padding(.horizontal,16).padding(.vertical,12).background(palette.background,in:RoundedRectangle(cornerRadius:24)).foregroundStyle(palette.foreground)}
                 // The trailing pad lets the last card clear the screen edge when the carousel is scrolled fully.
                 }.padding(.vertical,2).padding(.trailing,16)}}
             }
             if let standout=insight["standout"] as? [String:Any]{
                 let record=Record(raw:standout)
-                Text("Strongest signal").font(.headline)
+                Text("Strongest signal").font(VaultStyle.titleMedium())
                 Button{store.loadStudy(record.id)}label:{ResultView(record:record)}.buttonStyle(.plain)
             }
         }
@@ -489,7 +503,7 @@ struct ResultsAtAGlance<Results:View>:View{
 extension View{
     /// The brand star rides next to the screen title so it stays visible past onboarding.
     func vaultTitle(_ title:String)->some View{
-        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.principal){HStack(spacing:6){Image("vault_star").resizable().scaledToFit().frame(width:16,height:16);Text(title).font(.headline)}}}
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.principal){HStack(spacing:8){Image("vault_star").resizable().scaledToFit().frame(width:20,height:20);Text(title).font(VaultStyle.bold(19)).foregroundStyle(VaultStyle.ink)}}}
     }
 }
 
