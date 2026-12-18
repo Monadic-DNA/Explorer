@@ -391,6 +391,7 @@ import UIKit
     }
     func importDNA(_ url:URL){work("Importing DNA on device"){
         guard self.acceptedDisclaimer else{throw Core.Failure(message:"Accept the educational-use disclaimer first")}
+        self.restorable=false
         try await self.unlockData()
         let data=try self.readFile(url);let handle=try self.handle();let name=url.lastPathComponent
         let metadata=try await Task.detached{try Core.importToStore(handle,data,name)}.value
@@ -614,6 +615,7 @@ import UIKit
     /// Deletes this device's data. The cloud copy stays, so this device or another can restore it.
     func deleteVault(){work("Deleting saved data"){
         if let lockTask=self.lockTask{await lockTask.value}
+        try DeviceStore.put("sync-on","false")
         self.syncTask?.cancel();await self.syncTask?.value
         if let storeHandle=self.storeHandle{await self.dataVault.lock(storeHandle)}
         await self.traitNotifications.clear()

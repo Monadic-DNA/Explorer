@@ -181,9 +181,7 @@ struct HomeView<Results:View>:View{
                 if store.cancellable{Button("Cancel",action:store.cancel)}
             }.frame(maxWidth:.infinity).padding(.vertical,48)
         } else {
-        if !store.dataUnlocked && !store.vaultExists && store.restorable {
-            VaultHero(label:"ENCRYPTED BACKUP",title:"Welcome back",blurb:"Restore your saved data from your other device.",button:"Restore my data",action:store.unlockSavedData)
-        } else if !store.dataUnlocked && store.vaultExists {
+        if !store.dataUnlocked && store.vaultExists {
             discovery
         } else if ready {
             discovery
@@ -220,7 +218,13 @@ struct HomeView<Results:View>:View{
             HStack{Text("\(store.variantCount.formatted()) variants • \(store.resultCount.formatted()) matches").font(VaultStyle.bodySmall());Spacer();NavigationLink("Matches"){results("")};NavigationLink("Browse"){BrowseView()}}
         } else {
             if store.syncing && store.variantCount==0{Text("Restoring your data from your other device…").font(.headline)}
-            if !store.syncing { VaultHero() }
+            if !store.syncing {
+                if store.restorable {
+                    VaultHero(label:"ENCRYPTED BACKUP",title:"Welcome back",blurb:"An encrypted copy of your data is in your iCloud. Restore it, or add a new DNA file below.",button:"Restore my data",action:store.unlockSavedData)
+                } else {
+                    VaultHero()
+                }
+            }
             // Untested users should see this path before the import and consent step.
             if store.variantCount==0{
                 VStack(alignment:.leading,spacing:8){
