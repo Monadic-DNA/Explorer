@@ -102,10 +102,10 @@ struct StoryScene:View {
     var body:some View {
         Image("vault_story_"+name).resizable().scaledToFit()
             .overlay(alignment:.topTrailing) {
-                Text("✦").font(.title).foregroundStyle(VaultStyle.gold)
+                Text("✦").font(VaultStyle.body(24)).foregroundStyle(VaultStyle.gold)
                     .opacity(bright || reduced ? 1 : 0.25).scaleEffect(bright || reduced ? 1 : 0.65)
                     .animation(reduced ? nil : .easeInOut(duration:1.7).repeatForever(autoreverses:true),value:bright)
-                    .onAppear { bright=true }.padding(10)
+                    .onAppear { bright=true }.padding(12)
             }.accessibilityHidden(true)
     }
 }
@@ -113,15 +113,12 @@ struct StoryScene:View {
 struct StoryLinks:View {
     @EnvironmentObject var store:ExplorerStore
     var body:some View {
-        Button { store.openStory() } label: {
-            HStack {
-                StoryScene(name:"library").frame(width:84)
-                Text("My DNA Story").font(VaultStyle.heading(24))
-                Spacer()
-                Image(systemName:"arrow.right")
-            }.padding(12).foregroundStyle(VaultStyle.ink).background(VaultStyle.lavender,in:RoundedRectangle(cornerRadius:18))
-        }.buttonStyle(.plain).disabled(store.busy)
-        Button("Replay my first discoveries"){store.openStory(intro:true)}.disabled(store.busy)
+        VStack(alignment:.leading,spacing:4) {
+            IllustratedLink(title:"My DNA Story",art:"vault_story_library",background:VaultStyle.lavender){store.openStory()}
+                .disabled(store.busy)
+            Button("Replay my first discoveries"){store.openStory(intro:true)}
+                .font(VaultStyle.body(14)).foregroundStyle(VaultStyle.purpleInk).buttonStyle(.plain).disabled(store.busy)
+        }
     }
 }
 
@@ -161,7 +158,7 @@ struct StoryReader:View {
                 .toolbar {
                     ToolbarItem(placement:.navigationBarLeading) {
                         if chapter != nil { Button("← Contents"){chapter=nil} }
-                        else { Text("MONADIC DNA").font(.caption.bold()).tracking(2) }
+                        else { Text("MONADIC DNA").font(.caption.bold()).tracking(2).fixedSize() }
                     }
                     ToolbarItem(placement:.confirmationAction) {
                         Button(intro ? "Skip" : "Close"){store.closeStory()}

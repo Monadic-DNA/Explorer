@@ -13,7 +13,14 @@ enum VaultStyle {
     static let canvas = Color(red:1,green:0.98,blue:0.953)
     static let lavender = Color(red:0.91,green:0.89,blue:0.97)
     static let purpleInk = Color(red:0.318,green:0.145,blue:0.408)
+    static let outline = Color(red:0.502,green:0.435,blue:0.525)
+    static let outlineVariant = Color(red:0.839,green:0.788,blue:0.847)
+    static let purple900 = Color("vault_purple900")
     static func body(_ size: CGFloat = 17) -> Font { .custom("SpaceGrotesk-Regular", size: size, relativeTo: .body) }
+    static func bodySmall() -> Font { .custom("SpaceGrotesk-Regular", size: 12, relativeTo: .footnote) }
+    static func bodyMedium() -> Font { .custom("SpaceGrotesk-Regular", size: 14, relativeTo: .body) }
+    static func titleMedium() -> Font { .custom("SpaceGrotesk-Regular", size: 16, relativeTo: .headline) }
+    static func bold(_ size: CGFloat) -> Font { .custom("SpaceGrotesk-Bold", size: size, relativeTo: .body) }
     static func heading(_ size: CGFloat = 32) -> Font { .custom("EBGaramond-Medium", size: size, relativeTo: .title) }
     static let cardTitle = Font.custom("EBGaramond-Medium", size: 24, relativeTo: .title2)
 
@@ -89,6 +96,26 @@ struct IllustratedLabel: View {
             Image("vault_dial_" + art).resizable().scaledToFit().frame(width:50).accessibilityHidden(true)
             Text(title).font(VaultStyle.cardTitle).foregroundStyle(VaultStyle.ink)
         }.padding(.vertical,6)
+    }
+}
+
+struct IllustratedLink: View {
+    let title: String
+    let art: String
+    let background: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:12) {
+                Image(art).resizable().scaledToFit().frame(width:50,height:50).accessibilityHidden(true)
+                Text(title).font(VaultStyle.heading(23)).lineSpacing(2).foregroundStyle(VaultStyle.ink).frame(maxWidth:.infinity,alignment:.leading)
+                Text("→").font(VaultStyle.body(20)).foregroundStyle(VaultStyle.ink)
+            }
+            .padding(.horizontal,14).padding(.vertical,10).frame(maxWidth:.infinity,minHeight:76)
+            .background(background,in:RoundedRectangle(cornerRadius:20))
+        }
+        .buttonStyle(.plain)
     }
 }
 
