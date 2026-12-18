@@ -29,15 +29,16 @@ func scaledImageData(_ image:UIImage)->Data?{
 // Sheets cover the root view, so each presentation shows its own error and notice alerts.
 struct ExplorerMessages: ViewModifier {
     @EnvironmentObject var store:ExplorerStore
+    var active=true
     var openAccount:()->Void={}
     func body(content:Content)->some View {
         content
             // Access requirements get a button to Account instead of a bare error.
-            .alert(store.accessNeeded != nil ? "Premium needed" : "Explorer",isPresented:Binding(get:{store.error != nil && store.chatRetryAction == nil},set:{if !$0{store.error=nil}})){
+            .alert(store.accessNeeded != nil ? "Premium needed" : "Explorer",isPresented:Binding(get:{active && store.error != nil && store.chatRetryAction == nil},set:{if !$0{store.error=nil}})){
                 if store.accessNeeded != nil{Button("See Premium options"){store.error=nil;store.accessNeeded=nil;openAccount()};Button("Not now",role:.cancel){store.error=nil;store.accessNeeded=nil}}
                 else{Button("OK"){store.error=nil}}
             }message:{Text(store.error ?? "")}
-            .alert("Done",isPresented:Binding(get:{store.notice != nil && store.error == nil},set:{if !$0{store.notice=nil}})){Button("OK"){store.notice=nil}}message:{Text(store.notice ?? "")}
+            .alert("Done",isPresented:Binding(get:{active && store.notice != nil && store.error == nil},set:{if !$0{store.notice=nil}})){Button("OK"){store.notice=nil}}message:{Text(store.notice ?? "")}
     }
 }
 
@@ -119,8 +120,8 @@ struct ExplorerView: View {
         }
         .sheet(item:Binding<Record?>(get:{store.story==nil ? store.selectedStudy : nil},set:{store.selectedStudy=$0})){record in NavigationStack{StudyView(record:record,go:{selectedTab=$0}).toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){store.selectedStudy=nil}}}}.modifier(ExplorerMessages()).environmentObject(store)}
         // Fresh reports open full-screen; the inline copy on the Reports tab remains for revisiting.
-        .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).environmentObject(store)}
-        .modifier(ExplorerMessages(openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
+        .fullScreenCover(isPresented:$store.reportSheetOpen){ReportSheet(go:{selectedTab=$0}).modifier(ExplorerMessages()).environmentObject(store)}
+        .modifier(ExplorerMessages(active:store.story==nil && store.selectedStudy==nil && !store.reportSheetOpen,openAccount:{store.selectedStudy=nil;selectedTab=4;showAccount=true}))
         .onReceive(NotificationCenter.default.publisher(for:.explorerTraitNotification)){notification in
             if notification.userInfo?["weekly"] as? Bool == true { openDigest() }
             else if let studyId=notification.userInfo?["studyId"] as? Int{

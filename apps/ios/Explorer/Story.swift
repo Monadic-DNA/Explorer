@@ -175,7 +175,7 @@ struct StoryReader:View {
         .sheet(isPresented:Binding(get:{store.storyPDF != nil},set:{if !$0 {store.removeStoryPDF()}})){
             if let url=store.storyPDF { DocumentExporter(url:url) }
         }
-        .modifier(ExplorerMessages(openAccount:account))
+        .modifier(ExplorerMessages(active:store.selectedStudy==nil && store.storyPDF==nil,openAccount:account))
     }
 
     private var introduction:some View {
